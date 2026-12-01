@@ -15,6 +15,6 @@ node_modules/
 **/.claude/settings.local.json
 CLAUDE.local.md
 
-# DramaFetch run from the repository root: TikTok session cookies and downloads
+# Browser cookie exports (they hold session secrets) and a downloads folder at the root stay local
 *cookies*.txt
 /downloads/
