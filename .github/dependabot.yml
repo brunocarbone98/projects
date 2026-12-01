@@ -3,8 +3,7 @@
 # maintenance shift reviews them (CI state + changelog, a one-paragraph verdict); the merge gate merges
 # the ones that pass its gate, a human the rest.
 # npm, Maven and the services' pip: minor and patch updates arrive as one grouped PR per
-# directory entry, majors one by one; GitHub Actions: one grouped PR for everything;
-# /DramaFetch: one PR per floor (below).
+# directory entry, majors one by one; GitHub Actions: one grouped PR for everything.
 version: 2
 updates:
   # Shipping Hub — pnpm workspaces (apps/web, apps/api, packages/shared); one lockfile at the root.
@@ -64,26 +63,6 @@ updates:
       minor-and-patch:
         patterns: ["*"]
         update-types: [minor, patch]
-
-  # DramaFetch — the floors in pyproject.toml: yt-dlp, playwright and mutagen; the extras
-  # curl_cffi, pytest, ruff and mypy; setuptools in [build-system]. A `>=` floor has no current
-  # version Dependabot can classify as a minor or patch update, so a group never matches and
-  # every floor bump is its own PR — hence no group here and room for all eight floors at once.
-  # `increase` raises a floor to the new release, so a TikTok fix in yt-dlp reaches every
-  # install; CI's dramafetch job runs each bump against the fake TikTok (pytest -m integration),
-  # and the nightly shift's verdict reads that CI run.
-  - package-ecosystem: pip
-    directory: /DramaFetch
-    schedule:
-      interval: weekly
-      day: monday
-      time: "04:00"
-      timezone: America/Panama
-    open-pull-requests-limit: 10
-    versioning-strategy: increase
-    labels: [dependencies]
-    commit-message:
-      prefix: "chore(deps)"
 
   # SecureGate — Maven (pom.xml: Karate, Serenity, Selenium, Cucumber, JUnit 6).
   - package-ecosystem: maven

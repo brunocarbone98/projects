@@ -1,6 +1,6 @@
 # Bruno Carbone · projects
 
-A production full-stack platform, the black-box QA suite that tests it and a TikTok short-drama downloader for personal offline viewing — all three maintained around the clock by Claude Code agents — and the portfolio site that presents them.
+A production full-stack platform and the black-box QA suite that tests it — both maintained around the clock by Claude Code agents — and the portfolio site that presents them.
 
 [![CI](https://github.com/brunocarbone98/projects/actions/workflows/ci.yml/badge.svg)](https://github.com/brunocarbone98/projects/actions/workflows/ci.yml)
 [![SecureGate CI](https://github.com/brunocarbone98/projects/actions/workflows/securegate-ci.yml/badge.svg)](https://github.com/brunocarbone98/projects/actions/workflows/securegate-ci.yml)
@@ -9,7 +9,7 @@ A production full-stack platform, the black-box QA suite that tests it and a Tik
 [![Live app](https://img.shields.io/badge/live-shipping--hub.up.railway.app-22d3ee?logo=railway&logoColor=white)](https://shipping-hub.up.railway.app/)
 [![Autonomous maintenance · 24/7](https://img.shields.io/badge/autonomous%20maintenance-24%2F7-a78bfa)](./OPERATIONS.md)
 
-**Shipping Hub** is a bilingual (es/en) parcel shipping & tracking platform deployed live on Railway. **SecureGate** is the QA & security suite that tests it black-box — Karate API, Serenity Screenplay UI, Postman/Newman — in CI. **PersonalWebsite** is the portfolio that presents Shipping Hub, SecureGate and DramaFetch. **DramaFetch** is a Python CLI, a local web UI and a Chrome extension that download the TikTok short-drama episodes your own account can already watch — whole series, several in one run — for personal offline viewing: paid episodes your account has unlocked download like free ones, and it never unlocks, buys or decrypts anything. Shipping Hub, SecureGate and DramaFetch are maintained around the clock by Claude Code agents: CI on every push to `main` and every pull request, nightly QA regression, an uptime patrol scheduled every 30 minutes, dependency updates, nightly maintenance PRs, a weekly security review, a daily merge gate, and an on-call agent you can `@claude` in any issue or PR. Agents open pull requests and issues; a human reviews and merges them, except the Dependabot and agent PRs that pass the merge gate, which an agent merges after running every check itself.
+**Shipping Hub** is a bilingual (es/en) parcel shipping & tracking platform deployed live on Railway. **SecureGate** is the QA & security suite that tests it black-box — Karate API, Serenity Screenplay UI, Postman/Newman — in CI. **PersonalWebsite** is the portfolio that presents both. Shipping Hub and SecureGate are maintained around the clock by Claude Code agents: CI on every push to `main` and every pull request, nightly QA regression, an uptime patrol scheduled every 30 minutes, dependency updates, nightly maintenance PRs, a weekly security review, a daily merge gate, and an on-call agent you can `@claude` in any issue or PR. Agents open pull requests and issues; a human reviews and merges them, except the Dependabot and agent PRs that pass the merge gate, which an agent merges after running every check itself.
 
 ## What's inside
 
@@ -17,7 +17,6 @@ A production full-stack platform, the black-box QA suite that tests it and a Tik
 | --- | --- | --- | --- |
 | [`FullStackHub/`](./FullStackHub) — **Shipping Hub** | International parcel shipping & tracking platform: public SSR tracking, quotes, customer/staff dashboards, a wallet backed by a double-entry ledger | Next.js 16 · Express 5 + Prisma · PostgreSQL · FastAPI ×2 · Zod contracts · pnpm 10 + Turborepo | [Live app](https://shipping-hub.up.railway.app/) · [README](./FullStackHub/README.md) · [![CI](https://github.com/brunocarbone98/projects/actions/workflows/ci.yml/badge.svg)](https://github.com/brunocarbone98/projects/actions/workflows/ci.yml) |
 | [`SecureGate/`](./SecureGate) — **QA & security suite** | Black-box tests for Shipping Hub: 28 Karate API scenarios (+1 opt-in `@ratelimit` check), 6 Serenity/Screenplay UI scenarios, a Postman/Newman collection, a token-gated SonarQube gate | Java 21 · Maven · Karate · Serenity BDD + Screenplay · Selenium · Cucumber · Newman | [README](./SecureGate/README.md) · [![SecureGate CI](https://github.com/brunocarbone98/projects/actions/workflows/securegate-ci.yml/badge.svg)](https://github.com/brunocarbone98/projects/actions/workflows/securegate-ci.yml) |
-| [`DramaFetch/`](./DramaFetch) — **TikTok short-drama downloader** | Downloads the episodes of a TikTok short drama that your own account can already watch — whole series, in batches — for personal offline viewing: CLI + local web UI with a save-all ZIP, and a Chrome extension that needs no Python (your logged-in Chrome's own session); resumable, covers embedded, paced against TikTok's anti-bot limits; paid episodes your account unlocked included, the rest listed and skipped — never unlocked, DRM never decrypted | Python 3.11+ · yt-dlp · Playwright · mutagen · stdlib web UI · Chrome MV3 extension (ES2022 + `// @ts-check`, no npm dependencies) | [README](./DramaFetch/README.md) · [![CI](https://github.com/brunocarbone98/projects/actions/workflows/ci.yml/badge.svg)](https://github.com/brunocarbone98/projects/actions/workflows/ci.yml) |
 | [`PersonalWebsite/`](./PersonalWebsite) | Static two-page portfolio served by GitHub Pages | Vanilla HTML/CSS/JS, no dependencies | [`MainPage.html`](./PersonalWebsite/MainPage.html) · [`Portfolio.html`](./PersonalWebsite/Portfolio.html) |
 
 ## Architecture
@@ -52,15 +51,15 @@ The repository is maintained around the clock by Claude Code agents on two runti
 
 | Shift | Cadence | Runtime | What it does | Output |
 | --- | --- | --- | --- | --- |
-| CI | every push to `main`, every PR | GitHub Actions · `ci.yml` | Lint, format check, typecheck, Vitest (shared + API against PostgreSQL); DramaFetch: the Chrome extension's `node --test` and `tsc` type check, `ruff check`, `ruff format --check`, `mypy` (strict), `pytest` (a full ffmpeg installed for the cover proofs), Playwright's Chromium (cached per Playwright version) and `pytest -m integration` — under `DRAMAFETCH_REQUIRE_TOOLS=1`, so a missing node, ffmpeg or Chromium fails the job instead of skipping — and the extension uploaded as the `dramafetch-extension` artifact; every job has a `timeout-minutes` well above its slowest observed run, so a hung job ends red | Green/red check |
+| CI | every push to `main`, every PR | GitHub Actions · `ci.yml` | Lint, format check, typecheck, Vitest (shared + API against PostgreSQL); every job has a `timeout-minutes` well above its slowest observed run, so a hung job ends red | Green/red check |
 | SecureGate CI | PRs touching `SecureGate/` or `FullStackHub/`; nightly 06:00 UTC | GitHub Actions · `securegate-ci.yml` | Starts Postgres + API + web + Chrome; runs Karate API + Serenity UI + Newman | `securegate-reports` artifact (Serenity, Karate, surefire) |
 | Uptime patrol | every 30 min (best-effort GitHub schedule) + manual | GitHub Actions · `uptime-patrol.yml` | Probes `/en`, the demo tracking page, `/es/quote` and `/sitemap.xml` on the live app | Opens, updates and auto-closes `🚨 Production incident: Shipping Hub is unhealthy` (label `incident`) |
 | Claude on-call | on `@claude` in an issue, PR comment or review | GitHub Actions · `claude.yml` | Reads the request, works on a branch, answers in a comment | Comments; `claude/…` branches with a ready-to-open PR link |
-| Dependabot | npm, pip and Maven weekly, Mondays 04:00 America/Panama (grouped minor/patch, DramaFetch one PR per floor; at most 5 open PRs per directory entry, 10 for `/DramaFetch`); GitHub Actions monthly, grouped | GitHub · `dependabot.yml` | Grouped minor/patch bumps for npm and Maven (majors one by one), every Actions bump in one group, one PR per DramaFetch floor | PRs labelled `dependencies` |
+| Dependabot | npm, pip and Maven weekly, Mondays 04:00 America/Panama (grouped minor/patch; at most 5 open PRs per directory entry); GitHub Actions monthly, grouped | GitHub · `dependabot.yml` | Grouped minor/patch bumps for npm and Maven (majors one by one), every Actions bump in one group | PRs labelled `dependencies` |
 | SRE patrol | every 6 h (`28 */6 * * *` UTC) | Claude Code cloud · `.claude/shifts/sre-patrol.md` | Reads the last 24 h of workflow runs and open incidents; diagnoses from logs | `fix(agents): …` PR when the cause is in-repo; one diagnosis comment on the incident issue when it is the hosting |
-| Nightly maintenance | daily 08:40 UTC (`40 8 * * *`) | Claude Code cloud · `.claude/shifts/nightly-maintenance.md` | Runs every check and the Karate API suite against a local stack, DramaFetch's checks and its upstream watch (`download-guardian`: yt-dlp's TikTok changes, new releases, Chrome Stable — primary sources only), reviews Dependabot PRs, fixes docs drift, picks at most one small improvement | `chore(agents): nightly maintenance <date>` PR or `🧪 Nightly maintenance failed: <date>` issue — nothing when nothing is needed |
-| Weekly security review | Mondays 10:20 UTC (`20 10 * * 1`) | Claude Code cloud · `.claude/shifts/weekly-security-review.md` | `pnpm audit`, `pip-audit`, Maven updates, DramaFetch's vulnerability watch (`vuln-sentinel`: every installed distribution against PyPI's OSV data, the extension's permissions and CSP, the web UI's token and file confinement), secret grep, auth/CORS/rate-limit/Dockerfile/workflow-permissions review | `chore(deps): weekly security bumps <date>` PR; `🔐 Weekly security review: <date>` issue for everything else |
-| Merge gate | daily 11:47 UTC (`47 11 * * *`) | Claude Code cloud · `.claude/shifts/merge-gate.md` | After the maintenance shifts: for each finished Dependabot or agent PR with a green, conflict-free head, runs the project checks itself (DramaFetch's whole definition of done with no test lost, Shipping Hub's production web build) and `merge-steward` merges it, one at a time, waiting up to 90 minutes for `main`'s CI run and reverting the merge if it concludes red (a run still going is reported, never reverted) | Merge commits on `main`; `Merge gate: needs a human — …` comments; a revert PR and `🚦 Merge gate reverted #<N>: <date>` if needed |
+| Nightly maintenance | daily 08:40 UTC (`40 8 * * *`) | Claude Code cloud · `.claude/shifts/nightly-maintenance.md` | Runs every check and the Karate API suite against a local stack, reviews Dependabot PRs, fixes docs drift, picks at most one small improvement | `chore(agents): nightly maintenance <date>` PR or `🧪 Nightly maintenance failed: <date>` issue — nothing when nothing is needed |
+| Weekly security review | Mondays 10:20 UTC (`20 10 * * 1`) | Claude Code cloud · `.claude/shifts/weekly-security-review.md` | `pnpm audit`, `pip-audit`, Maven updates, secret grep, auth/CORS/rate-limit/Dockerfile/workflow-permissions review | `chore(deps): weekly security bumps <date>` PR; `🔐 Weekly security review: <date>` issue for everything else |
+| Merge gate | daily 11:47 UTC (`47 11 * * *`) | Claude Code cloud · `.claude/shifts/merge-gate.md` | After the maintenance shifts: for each finished Dependabot or agent PR with a green, conflict-free head, runs the project checks itself (Shipping Hub's production web build included) and `merge-steward` merges it, one at a time, waiting up to 90 minutes for `main`'s CI run and reverting the merge if it concludes red (a run still going is reported, never reverted) | Merge commits on `main`; `Merge gate: needs a human — …` comments; a revert PR and `🚦 Merge gate reverted #<N>: <date>` if needed |
 
 **Guardrails** (the full eight rules are in [`AGENTS.md`](./AGENTS.md)):
 
@@ -102,17 +101,6 @@ cd SecureGate
 ./mvnw verify -Pui -Dheadless.mode=true                # + 6 Serenity/Screenplay UI scenarios
 ```
 
-DramaFetch — Python 3.11+; episode discovery needs Playwright's Chromium (`playwright install chromium`) or an installed Chrome (`--browser-channel chrome`), and a `cookies.txt` exported from your logged-in browser:
-
-```bash
-cd DramaFetch && python -m venv .venv && . .venv/bin/activate && pip install -e ".[impersonate,dev]"
-dramafetch doctor --cookies cookies.txt                 # Python, yt-dlp, curl_cffi, Playwright, browser, ffmpeg, cookies (names only, never values), mutagen, cooldown
-dramafetch download "https://www.tiktok.com/shortdrama/episode/<series id>/1" --cookies cookies.txt
-dramafetch download --from-file series.txt --cookies cookies.txt   # several series, one after the other, paced
-```
-
-DramaFetch for Chrome — no Python, no `cookies.txt`: download this repository as a ZIP (**Code → Download ZIP**) or the `dramafetch-extension` artifact of a green CI run and unzip it; in `chrome://extensions` turn on **Developer mode**, **Load unpacked** the `DramaFetch/extension` folder (for the artifact, the unzipped folder itself) and use the TikTok session of the Chrome you are logged in to. Keep exactly one copy loaded: to update, replace the files in that same folder and reload its card ([Chrome extension](./DramaFetch/README.md#chrome-extension-windows-macos-linux)).
-
 Website — no build step, no dependencies:
 
 ```bash
@@ -124,9 +112,9 @@ open PersonalWebsite/MainPage.html                     # xdg-open on Linux
 ```text
 .
 ├── .claude/
-│   ├── agents/              sre-patrol · repo-steward · qa-regression · security-auditor · docs-keeper · download-guardian · vuln-sentinel · merge-steward
+│   ├── agents/              sre-patrol · repo-steward · qa-regression · security-auditor · docs-keeper · merge-steward
 │   ├── shifts/              sre-patrol.md · nightly-maintenance.md · weekly-security-review.md · merge-gate.md
-│   ├── scripts/             local-postgres.sh · local-api.sh · run-checks.sh · dramafetch-watch.sh
+│   ├── scripts/             local-postgres.sh · local-api.sh · run-checks.sh
 │   ├── hooks/               format-on-save.sh — Prettier on FullStackHub files after every edit
 │   └── settings.example.json  pre-allowed commands + the PostToolUse hook — copy to settings.json and commit to enable
 ├── .github/
@@ -137,7 +125,6 @@ open PersonalWebsite/MainPage.html                     # xdg-open on Linux
 │   └── pull_request_template.md
 ├── FullStackHub/            Shipping Hub — apps/web · apps/api · services/pricing · services/labels · packages/shared · .claude/agents
 ├── SecureGate/              QA & security suite — src/test/resources/karate · src/test/java/com/securegate · postman · .claude/agents
-├── DramaFetch/              TikTok short-drama downloader — src/dramafetch (cli · engine · discovery · web) · extension (the Chrome extension) · tests · tools/upstream_watch.py · .claude/agents · pyproject.toml
 ├── PersonalWebsite/         MainPage.html · Portfolio.html · favicon.svg
 ├── Dockerfile · start.sh · railway.json     one-container Railway deployment of Shipping Hub
 └── README.md · CLAUDE.md · AGENTS.md · OPERATIONS.md · DEMO.md · DEPLOY.md
@@ -145,13 +132,13 @@ open PersonalWebsite/MainPage.html                     # xdg-open on Linux
 
 ## Conventions & docs
 
-Everything is in English; conventional commits; strict TypeScript with no `any`; Markdown, JSON and YAML under `FullStackHub/` must pass Prettier (printWidth 100); Python under `DramaFetch/` must pass `ruff` and `mypy --strict`, and its Chrome extension `node --test` and the strict `checkJs` type check; `ROADMAP.md` files are frozen.
+Everything is in English; conventional commits; strict TypeScript with no `any`; Markdown, JSON and YAML under `FullStackHub/` must pass Prettier (printWidth 100); `ROADMAP.md` files are frozen.
 
 | Document | For |
 | --- | --- |
 | [`AGENTS.md`](./AGENTS.md) | Tool-agnostic instructions for any coding agent: map, commands, definition of done, the eight guardrails, branch/PR/issue conventions |
 | [`CLAUDE.md`](./CLAUDE.md) | Claude Code sessions at the repo root: routing, roster, shifts, notes for autonomous runs (imports `AGENTS.md`) |
-| [`FullStackHub/CLAUDE.md`](./FullStackHub/CLAUDE.md) · [`SecureGate/CLAUDE.md`](./SecureGate/CLAUDE.md) · [`DramaFetch/CLAUDE.md`](./DramaFetch/CLAUDE.md) | Per-project rules, commands and subagents |
+| [`FullStackHub/CLAUDE.md`](./FullStackHub/CLAUDE.md) · [`SecureGate/CLAUDE.md`](./SecureGate/CLAUDE.md) | Per-project rules, commands and subagents |
 | [`DEPLOY.md`](./DEPLOY.md) | Railway deployment, monitoring & incidents |
 | [`OPERATIONS.md`](./OPERATIONS.md) | The autonomous-maintenance operations manual |
 | [`DEMO.md`](./DEMO.md) | The live-interview runbook |
