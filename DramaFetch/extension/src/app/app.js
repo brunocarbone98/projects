@@ -4010,13 +4010,15 @@ function selectedItems() {
  * none. The bar is always there, as in 4.1.0 (a bar that came with the first tick and went with
  * the last would move the rows under the pointer, and the next click would queue or tick another
  * drama): with no such tick it is quiet (`empty`: a light tint, its two buttons disabled), the same
- * size as with one.
+ * size as with one. The count keeps the width of `99 selected · 9999 episodes`, whatever the font:
+ * a hidden copy of it, `#favorites-selection-room`, shares its grid cell (app.css).
  */
 function updateFavoritesSelection() {
   const entries = selectedEntries();
   const episodes = selectionEpisodes(entries, new Set(entries.map((entry) => entry.item.seriesId)));
   $("selection-bar").className = entries.length === 0 ? "selection-bar empty" : "selection-bar";
   $("favorites-selection").textContent = t("librarySelection", [entries.length, episodes]);
+  $("favorites-selection-room").textContent = t("librarySelection", [99, 9999]);
   button("library-clear").disabled = entries.length === 0;
   const all = input("favorites-select-all");
   const page = [...libraryRows.keys()];

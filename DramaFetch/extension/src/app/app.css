@@ -347,15 +347,17 @@ button.refresh { display: inline-flex; align-items: center; gap: 6px; font-size:
    and Download selected dramas, on one line when the column is wide enough (sketch A). With a tick it
    is sketch A's dark block, its buttons plain; with none it is quiet — a light tint, muted text, both
    buttons disabled. Both looks take the same room at every width: the same border and padding; the
-   count keeps the width of a two-digit selection of four-digit episodes (its digits all one width),
-   so the bar wraps the same with any such count — a count with more digits (100 dramas ticked, or
+   count keeps the width of a two-digit selection of four-digit episodes, whatever the font: a hidden
+   copy of `99 selected · 9999 episodes` (its digits all one width) shares its grid cell — an em-based
+   width held in one font and not in a wider one —, so the bar wraps the same with any such count — a count with more digits (100 dramas ticked, or
    ten that hold 10 000 episodes) is wider, and at some widths the bar may then take one more line:
    the documented limit —; the note takes the free width and, short of room, wraps inside itself on two
    lines no taller than the buttons; the two buttons stay together, at the bar's end — on a line of
    their own when the line has no room for them, the one that does not fit beside the other under it */
 .selection-bar { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; margin: 10px 0 0; padding: 7px 12px; border: 1px solid var(--bar-bg); border-radius: 12px; background: var(--bar-bg); color: var(--bar-text); }
-.selection-bar .selection-count { min-width: min(13.9em, 100%); font-weight: 600; font-variant-numeric: tabular-nums; }
-:lang(es) .selection-bar .selection-count { min-width: min(17em, 100%); } /* `99 seleccionados · 9999 episodios` */
+.selection-bar .selection-count { display: inline-grid; max-width: 100%; font-weight: 600; font-variant-numeric: tabular-nums; }
+.selection-count > span { grid-area: 1 / 1; min-width: 0; }
+#favorites-selection-room { visibility: hidden; } /* `99 selected · 9999 episodes`, in the page's language */
 @container library (max-width: 280px) { :lang(es) .selection-bar .selection-count { font-size: 0.82rem; } } /* a phone: still one line */
 .selection-bar .selection-note { flex: 1 1 11rem; min-width: 0; font-size: 0.8rem; line-height: 1.25; text-wrap: balance; color: var(--bar-note); /* on: --bar-bg */ }
 .selection-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px 10px; margin-left: auto; }

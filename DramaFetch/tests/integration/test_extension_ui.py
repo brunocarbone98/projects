@@ -1793,7 +1793,8 @@ def test_r_the_spanish_page_keeps_its_count_s_width_its_badge_right_and_its_link
     Spanish (`LANGUAGE=es`): the selection count keeps the width of a two-digit selection of
     four-digit episodes, so `0 seleccionados · 0 episodios` and **Select all shown** on a page of
     20 dramas of 50 to 69 episodes (`20 seleccionados · 1190 episodios`) take the same width — the
-    bar wraps the same with either —; on a 316 px phone, idle, the header's badge, with no room
+    bar wraps the same with either —, in the page's font, DejaVu Sans, Liberation Sans and a font
+    drawn wider (letter-spacing); on a 316 px phone, idle, the header's badge, with no room
     beside the name, sits at the end of its own line, at the header's inner right edge, never at
     its left; at 650 px the section links take a line of their own under the name."""
     monkeypatch.setenv("LANGUAGE", "es")  # Chrome on Linux takes its UI language from it
@@ -1813,6 +1814,21 @@ def test_r_the_spanish_page_keeps_its_count_s_width_its_badge_right_and_its_link
         twenty: dict[str, Any] = page.evaluate(SPANISH_JS)
         assert twenty["countText"] == "20 seleccionados · 1190 episodios", twenty
         assert abs(twenty["count"] - none["count"]) <= 0.5, (none, twenty)
+        # whatever the font: CI's runner draws wider text than this sandbox, and a width held in
+        # `em` held in one and not in the other (33 px more for `20 seleccionados · 1190 episodios`)
+        for style in (
+            "font-family: 'DejaVu Sans'",
+            "font-family: 'Liberation Sans'",
+            "letter-spacing: 0.08em",
+        ):
+            page.evaluate("(css) => { document.body.style.cssText = css; }", style)
+            ticked: dict[str, Any] = page.evaluate(SPANISH_JS)
+            page.click("#library-clear")
+            cleared: dict[str, Any] = page.evaluate(SPANISH_JS)
+            assert abs(ticked["count"] - cleared["count"]) <= 0.5, (style, cleared, ticked)
+            page.click("#favorites-select-all")
+            page.wait_for_timeout(150)
+        page.evaluate("() => { document.body.style.cssText = ''; }")
         page.click("#library-clear")
         page.set_viewport_size({"width": 316, "height": 800})
         narrow: dict[str, Any] = page.evaluate(SPANISH_JS)

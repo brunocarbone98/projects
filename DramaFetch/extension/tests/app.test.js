@@ -4730,6 +4730,7 @@ test("the page: the library's pages (5.0.0, the owner's decision of 2026-11-30: 
     await page.turn();
     assert.deepEqual(module.queuedJobs().map(jobSummary), [["batch", "22 series", [LIGHTHOUSE, PAPER, ...ids.slice(20, 40)], false, false]]);
     assert.equal(element("favorites-selection").textContent, "0 selected · 0 episodes");
+    assert.equal(element("favorites-selection-room").textContent, "99 selected · 9999 episodes"); // the room the count keeps
     assert.deepEqual([ticked(), all.checked], [[], false]);
     // the job holds them: Queued on the rows of the page shown — the second —, Download disabled
     assert.deepEqual(statusTexts(page), ids.slice(20, 40).map((seriesId) => [seriesId, "Queued"]));
@@ -4832,6 +4833,7 @@ test("the library's list in Spanish under a Spanish Chrome (5.0.0): the pager's 
     const { element } = page;
     assert.deepEqual(pagerOf(page), ["1–20 de 35", true, false]);
     assert.equal(element("library-page-room").textContent, "35–35 de 35");
+    assert.equal(element("favorites-selection-room").textContent, "99 seleccionados · 9999 episodios");
     const line = (/** @type {string} */ age) => `Leída de tu pestaña de TikTok (@invented_viewer)\u00a0· [${age}]\u00a0· TikTok cuenta 35 dramas`;
     assert.deepEqual(lineRoomOf(page), [line("hace un momento"), line("hace 59 min"), line("hace 23 h"), line("hace 999 d")]);
     element("library-next").fire("click");
@@ -10199,8 +10201,12 @@ test("the downloads' column (DramaFetch 5.0.0, the owner's decision of 2026-11-3
   const library = ["favorites-card", "favorites-count", "library-stale", "library-refresh-hint", "favorites-filter", "selection-bar", "favorites-status", "favorites-list", "library-page"];
   assert.deepEqual([...library].sort((a, b) => at(a) - at(b)), library);
   assert.ok(html.indexOf('data-i18n="libraryHint"') > at("library-page") && html.indexOf('data-i18n="libraryHint"') < html.indexOf('data-i18n="favoritesHint"'));
-  assert.match(html, /<div id="selection-bar" class="selection-bar empty">\s*<span id="favorites-selection" class="selection-count"><\/span>\s*<span class="selection-note"[^>]*>[^<]*<\/span>\s*<div class="selection-actions">\s*<button type="button" id="library-clear"[^>]*>[^<]*<\/button>\s*<button type="button" id="library-download" class="primary">/);
+  assert.match(html, /<div id="selection-bar" class="selection-bar empty">\s*<span class="selection-count"><span id="favorites-selection"><\/span><span id="favorites-selection-room" aria-hidden="true"><\/span><\/span>\s*<span class="selection-note"[^>]*>[^<]*<\/span>\s*<div class="selection-actions">\s*<button type="button" id="library-clear"[^>]*>[^<]*<\/button>\s*<button type="button" id="library-download" class="primary">/);
   assert.match(css, /\.selection-bar button\.primary \{ margin-left: auto; \}/);
+  // the count keeps the width of `99 selected · 9999 episodes` whatever the font: a hidden copy shares
+  // its grid cell (an em-based width held in one font, not in CI's wider one)
+  assert.match(css, /\.selection-bar \.selection-count \{ display: inline-grid; max-width: 100%;[^}]*\}\n\.selection-count > span \{ grid-area: 1 \/ 1; min-width: 0; \}\n#favorites-selection-room \{ visibility: hidden; \}/);
+  assert.doesNotMatch(css, /\.selection-count \{[^}]*min-width: min\(/);
   assert.doesNotMatch(css, /#favorites-status:empty/);
   // …and one line it stays, a longer message ending in “…” (its whole text in the line's tooltip)
   assert.match(css, /#favorites-status \{ min-height: 1\.45em; line-height: 1\.45; margin-top: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; \}/);
