@@ -1,0 +1,1294 @@
+{
+  "extName": {
+    "message": "DramaFetch",
+    "description": "The extension's name."
+  },
+  "extDescription": {
+    "message": "Descarga series completas de microdramas de TikTok que tu propia cuenta puede ver, al ritmo de una persona.",
+    "description": "The extension's description (at most 132 characters)."
+  },
+  "actionTitle": {
+    "message": "DramaFetch",
+    "description": "Toolbar button tooltip."
+  },
+  "appTitle": {
+    "message": "DramaFetch",
+    "description": "Page title."
+  },
+  "uiLanguage": {
+    "message": "es",
+    "description": "The language of this catalog, \"en\" or \"es\" (not a text to translate): the page shows the engine's texts in it."
+  },
+  "statusIdle": {
+    "message": "en espera",
+    "description": "Engine state badge: nothing running."
+  },
+  "statusRunning": {
+    "message": "trabajando",
+    "description": "Engine state badge: a job is running."
+  },
+  "duplicateTab": {
+    "message": "DramaFetch ya está abierto en otra pestaña: usa esa (un solo motor a la vez).",
+    "description": "Banner of a second DramaFetch tab."
+  },
+  "cooldownTitle": {
+    "message": "TikTok rechazó una solicitud.",
+    "description": "Cooldown banner title."
+  },
+  "cooldownLeft": {
+    "message": "Tiempo restante: $left$ — nada contacta a TikTok hasta entonces.",
+    "description": "Cooldown countdown: the time left as 45 s or 29 min 07 s (DramaFetch 2.0.0: minutes and seconds).",
+    "placeholders": {
+      "left": {
+        "content": "$1"
+      }
+    }
+  },
+  "linksHeading": {
+    "message": "Series para descargar",
+    "description": "Heading of the input card."
+  },
+  "linksLabel": {
+    "message": "Pega uno o varios enlaces de serie (de cualquier episodio) o IDs de serie, uno por línea: cada drama se descarga entero, sin pulsar nada más, uno tras otro",
+    "description": "Label of the box: a paste of one or many links or IDs downloads each whole drama at once, one after the other."
+  },
+  "linksPlaceholder": {
+    "message": "https://www.tiktok.com/shortdrama/episode/7699393770256782354/1",
+    "description": "Placeholder of the links box."
+  },
+  "linksHint": {
+    "message": "Sigue pegando mientras DramaFetch trabaja: lo que pegues se suma a la cola (En espera) y se descarga cuando le toca, con las pausas de siempre; cada drama se lista justo antes de sus descargas. IDs escritos a mano: pulsa Intro (Mayús+Intro para una línea nueva). Las opciones para el siguiente pegado valen para ese pegado o Intro, y luego se desmarcan. Mantén esta pestaña abierta mientras DramaFetch trabaja.",
+    "description": "Hint under the two checkboxes, folded with them under Options for the next paste: what is pasted while DramaFetch works joins the queue (the Waiting card); Enter for typed IDs; the options for the next paste (the two checkboxes); keep the tab open."
+  },
+  "includeLockedLabel": {
+    "message": "Pedir también los episodios bloqueados (TikTok decide; normalmente fallan)",
+    "description": "Per-run checkbox: include locked."
+  },
+  "recheckLabel": {
+    "message": "Volver a revisar las series completas de las últimas 24 horas",
+    "description": "Per-run checkbox: recheck."
+  },
+  "progressHeading": {
+    "message": "Descargando ahora",
+    "description": "Heading of the card of the running job (hidden while nothing runs)."
+  },
+  "pasteOptions": {
+    "message": "Opciones para el siguiente pegado",
+    "description": "Under the links box: the folded options (the two checkboxes and the box's hint) — they count for the next paste or Enter, then clear. While one or both are ticked the page adds “ (1)” or “ (2)”, as Did not download (N) shows its count."
+  },
+  "progressLastSaved": {
+    "message": "Último guardado: $episode$",
+    "description": "Downloading now: the episode the running drama saved last.",
+    "placeholders": {
+      "episode": {
+        "content": "$1"
+      }
+    }
+  },
+  "doneHeading": {
+    "message": "Terminados",
+    "description": "Heading of the list of the dramas the jobs of this tab finished, one entry per drama."
+  },
+  "doneShowAll": {
+    "message": "Mostrar los $count$",
+    "description": "Done's and Waiting's link that shows every entry of the list, not only the last four (Done: the newest; Waiting: the next to download), with how many it holds. Once pressed it reads showFewer.",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "showFewer": {
+    "message": "Mostrar menos",
+    "description": "Done's and Waiting's link once Show all was pressed: it folds the list back to its last four (Done) or its next four (Waiting)."
+  },
+  "doneDownloaded": {
+    "message": "$episodes$ descargados",
+    "description": "A Done entry, unfolded: the episodes the drama has on disk, as runs.",
+    "placeholders": {
+      "episodes": {
+        "content": "$1"
+      }
+    }
+  },
+  "seriesSkippedComplete": {
+    "message": "$name$ — completa en disco, nada que hacer",
+    "description": "Header row of a series skipped as complete.",
+    "placeholders": {
+      "name": {
+        "content": "$1"
+      }
+    }
+  },
+  "pauseInForce": {
+    "message": "$text$ — tiempo restante: $left$",
+    "description": "The progress card's pause line (DramaFetch 2.0.0: the countdown in minutes and seconds): a pause the line has no text of its own for (the text is the engine's; the time left as 45 s or 1 min 07 s).",
+    "placeholders": {
+      "text": {
+        "content": "$1"
+      },
+      "left": {
+        "content": "$2"
+      }
+    }
+  },
+  "pausePace": {
+    "message": "Pausa de $length$ antes del siguiente episodio — tiempo restante: $left$",
+    "description": "The progress card's pause line (DramaFetch 2.0.0: the countdown in minutes and seconds): the pause between two episodes; its length and the time left as 45 s or 1 min 07 s.",
+    "placeholders": {
+      "length": {
+        "content": "$1"
+      },
+      "left": {
+        "content": "$2"
+      }
+    }
+  },
+  "pauseRest": {
+    "message": "Descanso de $length$ tras $count$ descargas — tiempo restante: $left$",
+    "description": "The progress card's pause line (DramaFetch 2.0.0: the countdown in minutes and seconds): the rest every N downloads.",
+    "placeholders": {
+      "length": {
+        "content": "$1"
+      },
+      "count": {
+        "content": "$2"
+      },
+      "left": {
+        "content": "$3"
+      }
+    }
+  },
+  "pauseRestOne": {
+    "message": "Descanso de $length$ tras 1 descarga — tiempo restante: $left$",
+    "description": "The progress card's pause line (DramaFetch 2.0.0: the countdown in minutes and seconds): the rest after one download (a rest every 1).",
+    "placeholders": {
+      "length": {
+        "content": "$1"
+      },
+      "left": {
+        "content": "$2"
+      }
+    }
+  },
+  "pauseLongRest": {
+    "message": "Pausa larga de $length$ tras $count$ episodios — tiempo restante: $left$",
+    "description": "The progress card's pause line (DramaFetch 2.0.0: the countdown in minutes and seconds): the long break every 100 episodes.",
+    "placeholders": {
+      "length": {
+        "content": "$1"
+      },
+      "count": {
+        "content": "$2"
+      },
+      "left": {
+        "content": "$3"
+      }
+    }
+  },
+  "pauseLongRestOne": {
+    "message": "Pausa larga de $length$ tras 1 episodio — tiempo restante: $left$",
+    "description": "The progress card's pause line (DramaFetch 2.0.0: the countdown in minutes and seconds): the long break after one episode (test settings only).",
+    "placeholders": {
+      "length": {
+        "content": "$1"
+      },
+      "left": {
+        "content": "$2"
+      }
+    }
+  },
+  "pauseSeriesRest": {
+    "message": "Descanso de $length$ antes del siguiente drama — tiempo restante: $left$",
+    "description": "The progress card's pause line (DramaFetch 2.0.0: the countdown in minutes and seconds): the rest between two dramas of a batch.",
+    "placeholders": {
+      "length": {
+        "content": "$1"
+      },
+      "left": {
+        "content": "$2"
+      }
+    }
+  },
+  "pauseJobRest": {
+    "message": "Descanso de $length$ antes de volver a contactar a TikTok — tiempo restante: $left$",
+    "description": "The progress card's pause line (DramaFetch 2.0.0: the countdown in minutes and seconds): the rest between jobs, before a job's first request (a download, a listing).",
+    "placeholders": {
+      "length": {
+        "content": "$1"
+      },
+      "left": {
+        "content": "$2"
+      }
+    }
+  },
+  "stopButton": {
+    "message": "Detener",
+    "description": "Button: stop the run at the next pause."
+  },
+  "failedHeading": {
+    "message": "No se descargaron ($count$)",
+    "description": "Heading of the Did not download box under Done: the episodes a job did not download (their count).",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "failedAutoRetry": {
+    "message": "Se reintentarán automáticamente $count$, una vez.",
+    "description": "Line under the heading of the episodes a job did not download: how many of them DramaFetch queued for its one automatic retry (DramaFetch 1.8.0).",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "failedAutoRetryOne": {
+    "message": "Se reintentará automáticamente 1, una vez.",
+    "description": "The same, for one episode."
+  },
+  "retryButton": {
+    "message": "Reintentar los episodios que no se descargaron ($count$)",
+    "description": "Button: download the episodes that did not download again, one job per series.",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "retryAlreadyQueued": {
+    "message": "Ya está en la cola: no se encola dos veces.",
+    "description": "Status line after a Retry button (the Did not download box's, a notification's) whose episodes a selection job of the same series already holds — a waiting one (a retry or an automatic retry) or the running one not yet done with that drama: nothing queued twice."
+  },
+  "reportButton": {
+    "message": "Guardar el informe",
+    "description": "Button: save the report of the episodes the last job did not download (again, or when the setting is off)."
+  },
+  "reportSaved": {
+    "message": "Informe guardado: $file$",
+    "description": "The report of the episodes that did not download was saved (its file name).",
+    "placeholders": {
+      "file": {
+        "content": "$1"
+      }
+    }
+  },
+  "reportNotSaved": {
+    "message": "No se pudo guardar el informe: $reason$",
+    "description": "The report could not be saved (Chrome's reason).",
+    "placeholders": {
+      "reason": {
+        "content": "$1"
+      }
+    }
+  },
+  "storageRefused": {
+    "message": "DramaFetch se detuvo: $reason$. Chrome no pudo escribir en la carpeta de su perfil; normalmente es porque el disco está lleno. Libera espacio, reinicia Chrome y vuelve a intentarlo: lo que ya está guardado se omite.",
+    "description": "Shown when chrome.storage.local refused to store DramaFetch's progress: the engine's reason in the page's language (it ends with Chrome's own words), and what to do.",
+    "placeholders": {
+      "reason": {
+        "content": "$1"
+      }
+    }
+  },
+  "storageRefusedWait": {
+    "message": "DramaFetch se detuvo: $reason$. Chrome no pudo escribir en la carpeta de su perfil; normalmente es porque el disco está lleno. Además, TikTok rechazó una solicitud: libera espacio, reinicia Chrome o recarga DramaFetch solo después de las $time$ y vuelve a intentarlo; lo que ya está guardado se omite.",
+    "description": "Shown instead of storageRefusedCooldown when the cooldown in force is stored: what Chrome accepts after a refused write may not survive its restart, so its end is named all the same. $1 is the engine's reason in the page's language, $2 the cooldown's end (HH:MM).",
+    "placeholders": {
+      "reason": {
+        "content": "$1"
+      },
+      "time": {
+        "content": "$2"
+      }
+    }
+  },
+  "storageRefusedCooldown": {
+    "message": "DramaFetch se detuvo: $reason$. Chrome no pudo escribir en la carpeta de su perfil; normalmente es porque el disco está lleno. Además, TikTok rechazó una solicitud y la espera hasta las $time$ no se pudo guardar: libera espacio, reinicia Chrome o recarga DramaFetch solo después de las $time$ y vuelve a intentarlo; lo que ya está guardado se omite.",
+    "description": "Shown instead of storageRefused when a cooldown is in force too: that wait could not be stored, so restarting Chrome before its end would forget it. $1 is the engine's reason in the page's language, $2 the cooldown's end (HH:MM).",
+    "placeholders": {
+      "reason": {
+        "content": "$1"
+      },
+      "time": {
+        "content": "$2"
+      }
+    }
+  },
+  "queueHeading": {
+    "message": "En espera",
+    "description": "Heading of the queue card; the page adds “ · N”, how many dramas wait."
+  },
+  "queueRetry": {
+    "message": "Reintentar $episodes$",
+    "description": "A row of the Waiting card (DramaFetch 2.0.0: each drama still to run with its name and whole ID): a Retry (the Did not download box's, an alert's) of these episodes (E02, E07 — at most ten, then “and N more”).",
+    "placeholders": {
+      "episodes": {
+        "content": "$1"
+      }
+    }
+  },
+  "queueAutoRetry": {
+    "message": "Reintento automático $episodes$",
+    "description": "A row of the Waiting card (DramaFetch 2.0.0: each drama still to run with its name and whole ID): the one automatic retry of these episodes (DramaFetch 1.8.0).",
+    "placeholders": {
+      "episodes": {
+        "content": "$1"
+      }
+    }
+  },
+  "queueFavorites": {
+    "message": "Actualizar desde TikTok",
+    "description": "A row of the Waiting card (DramaFetch 2.0.0: each drama still to run with its name and whole ID): the listing of the user's TikTok favorites into the library (no drama)."
+  },
+  "queueNameUnknown": {
+    "message": "el nombre aparece al leer su lista",
+    "description": "A row of the Waiting card (DramaFetch 2.0.0: each drama still to run with its name and whole ID): after a drama's ID, while DramaFetch does not know its name (it never asks TikTok for one)."
+  },
+  "queueIdTitle": {
+    "message": "El ID completo del drama: un clic lo selecciona y Ctrl+C lo copia.",
+    "description": "A row of the Waiting card (DramaFetch 2.0.0: each drama still to run with its name and whole ID): the tooltip of a drama's ID."
+  },
+  "noLinks": {
+    "message": "Pega al menos un enlace o id de serie.",
+    "description": "Input error."
+  },
+  "queuedOne": {
+    "message": "Serie $id$ en cola: se descarga entera, con las pausas de siempre.",
+    "description": "After a paste, Enter or a hand-over queued one series.",
+    "placeholders": {
+      "id": {
+        "content": "$1"
+      }
+    }
+  },
+  "alreadyDownloading": {
+    "message": "Ya se está descargando o espera su turno; no se pone en cola dos veces: $names$.",
+    "description": "A series (or several) already in a download job, named by id — or, from the library, by title: nothing queued for it.",
+    "placeholders": {
+      "names": {
+        "content": "$1"
+      }
+    }
+  },
+  "linksKept": {
+    "message": "Lo que ya había en el cuadro sigue ahí: pulsa Intro para descargarlo.",
+    "description": "After a paste was taken: the box still holds lines it held before the paste (a refused paste's, typed ids), which Enter downloads."
+  },
+  "jobSeries": {
+    "message": "Serie $id$",
+    "description": "Queue label.",
+    "placeholders": {
+      "id": {
+        "content": "$1"
+      }
+    }
+  },
+  "jobBatch": {
+    "message": "$count$ series",
+    "description": "Queue label.",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "jobRetry": {
+    "message": "Reintento: $count$ de $name$",
+    "description": "Queue label of a retry.",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      },
+      "name": {
+        "content": "$2"
+      }
+    }
+  },
+  "jobAutoRetry": {
+    "message": "Reintento automático: $count$ de $name$",
+    "description": "Queue label of the one automatic retry DramaFetch queued for a drama's episodes that did not download (DramaFetch 1.8.0).",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      },
+      "name": {
+        "content": "$2"
+      }
+    }
+  },
+  "favoritesHeading": {
+    "message": "Tu biblioteca de TikTok",
+    "description": "Heading of the panel that lists the user's TikTok favorites (Favorites → Drama)."
+  },
+  "favoritesFilterPlaceholder": {
+    "message": "Buscar por título",
+    "description": "Placeholder and label of the favorites panel's filter box (title contains, letter case aside)."
+  },
+  "favoritesSelectShown": {
+    "message": "Seleccionar todos los mostrados",
+    "description": "Checkbox: tick every drama of the page shown."
+  },
+  "favoritesHint": {
+    "message": "Leer la lista completa tarda 1–2 minutos (unas 50 páginas, con pausa antes de cada una). Descargar en una fila descarga ese drama; Descargar seleccionados descarga los marcados uno tras otro, exactamente como si pegaras sus enlaces, omitiendo los episodios que ya están en disco.",
+    "description": "Hint under the favorites panel's buttons."
+  },
+  "favoritesListing": {
+    "message": "Listando tus favoritos desde tu pestaña de TikTok…",
+    "description": "Status while the favorites list is read."
+  },
+  "favoritesLoading": {
+    "message": "Cargando tus favoritos: $loaded$ de $total$",
+    "description": "Favorites count line while the list loads, TikTok's total known.",
+    "placeholders": {
+      "loaded": {
+        "content": "$1"
+      },
+      "total": {
+        "content": "$2"
+      }
+    }
+  },
+  "favoritesLoadingCount": {
+    "message": "Cargando tus favoritos: $loaded$",
+    "description": "Favorites count line while the list loads, no total known.",
+    "placeholders": {
+      "loaded": {
+        "content": "$1"
+      }
+    }
+  },
+  "favoritesListed": {
+    "message": "$count$ dramas favoritos listados.",
+    "description": "Favorites count line once the whole list is read.",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "favoritesListedOf": {
+    "message": "$count$ de $total$ dramas favoritos listados.",
+    "description": "Favorites count line when the listing ended before the list's end.",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      },
+      "total": {
+        "content": "$2"
+      }
+    }
+  },
+  "favoritesCapped": {
+    "message": "DramaFetch lee como mucho $pages$ páginas de la lista: el resto no se lista.",
+    "description": "Added to the count line when the listing stopped at its page limit.",
+    "placeholders": {
+      "pages": {
+        "content": "$1"
+      }
+    }
+  },
+  "favoritesCutShortNote": {
+    "message": "TikTok no envió más de la lista: el resto no se lista.",
+    "description": "Added to the favorites count line when TikTok stopped sending the list before its end."
+  },
+  "favoritesSkipped": {
+    "message": "$count$ omitidos: TikTok los envió sin un id de serie legible.",
+    "description": "Added to the favorites count line when items of the list came without a readable series id (dramaID).",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "favoritesLoaded": {
+    "message": "$count$ dramas favoritos listados: pulsa Descargar en un drama, o marca varios y pulsa Descargar seleccionados.",
+    "description": "Status after the favorites list was read.",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "favoritesCutShort": {
+    "message": "TikTok dejó de enviar tus favoritos tras $count$ (una página llegó vacía, o sin nada nuevo): el resto de la lista no se muestra. Para un drama que no aparece, ábrelo en TikTok y usa el botón de DramaFetch en la barra → Descargar esta serie.",
+    "description": "Status when TikTok stopped sending the favorites list before its end: it refused nothing, so no cooldown.",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "libraryKept": {
+    "message": "Tu biblioteca no se actualizó: se leyeron $count$ de tus favoritos, no la lista entera de TikTok, así que se queda como estaba. Pulsa F5 en tu perfil de TikTok, vuelve a abrir Favoritos → Drama y pulsa Actualizar desde TikTok.",
+    "description": "Status when an update over a library that held dramas did not read TikTok's whole list: the library came back as it was (no stop, no cooldown).",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "libraryKeptEmpty": {
+    "message": "Tu biblioteca no se actualizó: TikTok respondió con una lista vacía de tus favoritos, así que se queda como estaba. Pulsa F5 en tu perfil de TikTok, vuelve a abrir Favoritos → Drama y pulsa Actualizar desde TikTok.",
+    "description": "Status when an update over a library that held dramas got an empty answer (TikTok may answer a replay it no longer accepts so): the library came back as it was."
+  },
+  "favoritesEpisodes": {
+    "message": "$episodes$ episodios",
+    "description": "A favorite's episodes, its length unknown.",
+    "placeholders": {
+      "episodes": {
+        "content": "$1"
+      }
+    }
+  },
+  "favoritesLengthHours": {
+    "message": "$hours$ h $minutes$ min",
+    "description": "A favorite's length in hours and minutes.",
+    "placeholders": {
+      "hours": {
+        "content": "$1"
+      },
+      "minutes": {
+        "content": "$2"
+      }
+    }
+  },
+  "favoritesLengthMinutes": {
+    "message": "$minutes$ min",
+    "description": "A favorite's length under an hour.",
+    "placeholders": {
+      "minutes": {
+        "content": "$1"
+      }
+    }
+  },
+  "favoritesChoose": {
+    "message": "Tus favoritos se están listando en tu biblioteca: pulsa Descargar en un drama, o marca varios y pulsa Descargar seleccionados.",
+    "description": "Status when a TikTok profile's favorites are handed over: the popup's Open my library there, or Update from TikTok."
+  },
+  "favoritesAlreadyQueued": {
+    "message": "Tus favoritos ya se están listando; espera al trabajo en curso.",
+    "description": "Input error: a second listing of the same tab's favorites."
+  },
+  "favoritesNoTemplate": {
+    "message": "DramaFetch no ha visto tu lista de favoritos en esa pestaña: en tu perfil de TikTok abre Favoritos → Drama (o pulsa F5 allí y vuelve a abrir Drama) y vuelve a intentarlo.",
+    "description": "No request made: the background worker saw no favorites list request in that TikTok tab."
+  },
+  "favoritesTabGone": {
+    "message": "La pestaña de TikTok con tus favoritos está cerrada o muestra otro sitio: vuelve a abrir tu perfil → Favoritos → Drama y vuelve a intentarlo.",
+    "description": "No request made: the TikTok tab is gone."
+  },
+  "favoritesStatusError": {
+    "message": "TikTok no envió tu lista de favoritos ($reason$): pulsa F5 en tu perfil de TikTok, vuelve a abrir Favoritos → Drama y vuelve a intentarlo.",
+    "description": "TikTok answered the favorites list with its own error (its status message).",
+    "placeholders": {
+      "reason": {
+        "content": "$1"
+      }
+    }
+  },
+  "favoritesUnreadable": {
+    "message": "No se pudo leer tu lista de favoritos (TikTok respondió HTTP $status$ sin una lista): pulsa F5 en tu perfil de TikTok, vuelve a abrir Favoritos → Drama y vuelve a intentarlo.",
+    "description": "The favorites list's answer held no list and the tab showed no verification wall.",
+    "placeholders": {
+      "status": {
+        "content": "$1"
+      }
+    }
+  },
+  "favoritesNoAnswer": {
+    "message": "TikTok no respondió a la solicitud de la lista de favoritos: revisa la conexión, pulsa F5 en tu perfil de TikTok, vuelve a abrir Favoritos → Drama y vuelve a intentarlo.",
+    "description": "The favorites list's request got no answer."
+  },
+  "navLabel": {
+    "message": "Secciones",
+    "description": "aria-label of the header's section links."
+  },
+  "navLibrary": {
+    "message": "Biblioteca",
+    "description": "Header link to the library section: the first of Library · Downloads · Settings."
+  },
+  "navDownloads": {
+    "message": "Descargas",
+    "description": "Header link to the downloads' column (the box, Downloading now, Waiting, Done, Settings): the second of Library · Downloads · Settings."
+  },
+  "navSettings": {
+    "message": "Ajustes",
+    "description": "Header link to the settings."
+  },
+  "libraryEmpty": {
+    "message": "Tu biblioteca está vacía: abre tu perfil de TikTok → Favoritos → Drama y luego el botón de DramaFetch en la barra → Abrir mi biblioteca. DramaFetch mostrará entonces cada drama que guardas allí.",
+    "description": "Shown instead of the library while none exists."
+  },
+  "libraryRefresh": {
+    "message": "Actualizar desde TikTok",
+    "description": "Button: the smart refresh of the library from the TikTok tab that shows the list."
+  },
+  "libraryRefreshHint": {
+    "message": "Para actualizar, abre tu perfil de TikTok → Favoritos → Drama en una pestaña de este Chrome.",
+    "description": "Under the connection line while no TikTok tab shows the favorites list."
+  },
+  "libraryRefreshHintProfile": {
+    "message": "Para actualizar, abre tu perfil de TikTok ($profile$) → Favoritos → Drama en una pestaña de este Chrome.",
+    "description": "Under the connection line while no tab of the library's own TikTok profile shows the favorites list; $profile$ is that profile's @handle.",
+    "placeholders": {
+      "profile": {
+        "content": "$1"
+      }
+    }
+  },
+  "libraryHint": {
+    "message": "Sin contraseña ni API aparte: DramaFetch lee la misma lista que muestra tu perfil, desde tu propia pestaña de TikTok y con pausas. Nada se descarga hasta que lo pidas.",
+    "description": "How the library connects to TikTok: under the list, beside favoritesHint."
+  },
+  "libraryReadFrom": {
+    "message": "Leída de tu pestaña de TikTok",
+    "description": "Connection line, first part (no profile known)."
+  },
+  "libraryReadFromProfile": {
+    "message": "Leída de tu pestaña de TikTok ($profile$)",
+    "description": "Connection line, first part: $profile$ is the @handle.",
+    "placeholders": {
+      "profile": {
+        "content": "$1"
+      }
+    }
+  },
+  "libraryAgeNow": {
+    "message": "hace un momento",
+    "description": "Connection line: when the list or its count was read."
+  },
+  "libraryAgeMinutes": {
+    "message": "hace $count$ min",
+    "description": "Connection line: minutes since the last read.",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "libraryAgeHours": {
+    "message": "hace $count$ h",
+    "description": "Connection line: hours since the last read.",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "libraryAgeDays": {
+    "message": "hace $count$ d",
+    "description": "Connection line: days since the last read.",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "libraryTotal": {
+    "message": "TikTok cuenta $count$ dramas",
+    "description": "Connection line: TikTok's own count of the Bookmark (the list's total).",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "libraryTotalUnknown": {
+    "message": "TikTok no dijo cuántos dramas cuenta",
+    "description": "Connection line when the list carried no total."
+  },
+  "libraryStale": {
+    "message": "Esta lista tiene $count$: pulsa Actualizar desde TikTok para ponerla al día",
+    "description": "Under the connection line when the library holds another number of dramas than TikTok counts.",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "libraryUnchanged": {
+    "message": "Sin cambios: TikTok cuenta $count$ dramas.",
+    "description": "The smart refresh's first page found the library as it was (one request).",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "librarySortLabel": {
+    "message": "Ordenar",
+    "description": "aria-label of the sort menu."
+  },
+  "librarySortRecent": {
+    "message": "Más recientes primero",
+    "description": "Sort: the list's own order."
+  },
+  "librarySortTitle": {
+    "message": "Título A–Z",
+    "description": "Sort by title."
+  },
+  "librarySortEpisodes": {
+    "message": "Más episodios",
+    "description": "Sort by episodes."
+  },
+  "librarySelection": {
+    "message": "$count$ seleccionados · $episodes$ episodios",
+    "description": "Selection bar.",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      },
+      "episodes": {
+        "content": "$2"
+      }
+    }
+  },
+  "librarySelectionNote": {
+    "message": "se descargan uno tras otro, con las pausas de siempre",
+    "description": "Selection bar, after the count."
+  },
+  "libraryClear": {
+    "message": "Quitar selección",
+    "description": "Selection bar button."
+  },
+  "libraryDownload": {
+    "message": "Descargar seleccionados",
+    "description": "Selection bar button: one batch job with the ticked dramas."
+  },
+  "libraryQueuedJob": {
+    "message": "$count$ series en cola: se descargan una tras otra, con las pausas de siempre.",
+    "description": "After Download selected dramas.",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "libraryQueuedDrama": {
+    "message": "$name$ en cola: se descarga entero, con las pausas de siempre.",
+    "description": "After a row's Download.",
+    "placeholders": {
+      "name": {
+        "content": "$1"
+      }
+    }
+  },
+  "libraryDownloadOne": {
+    "message": "Descargar",
+    "description": "Button on a library row: download that drama."
+  },
+  "libraryColDrama": {
+    "message": "Drama",
+    "description": "Column heading of the library's list (DramaFetch 5.0.0): the drama, its title."
+  },
+  "libraryColEpisodes": {
+    "message": "Episodios",
+    "description": "Column heading of the library's list: how many episodes each drama has."
+  },
+  "libraryColLength": {
+    "message": "Duración",
+    "description": "Column heading of the library's list: each drama's length."
+  },
+  "libraryPage": {
+    "message": "$first$–$last$ de $count$",
+    "description": "Under the library's list (DramaFetch 5.0.0, 20 dramas a page): the rows of the page shown and how many dramas the search matches — 0–0 of 0 when none does.",
+    "placeholders": {
+      "first": {
+        "content": "$1"
+      },
+      "last": {
+        "content": "$2"
+      },
+      "count": {
+        "content": "$3"
+      }
+    }
+  },
+  "libraryPrev": {
+    "message": "Anterior",
+    "description": "Under the library's list: the page before the one shown."
+  },
+  "libraryNext": {
+    "message": "Siguiente",
+    "description": "Under the library's list: the page after the one shown."
+  },
+  "libraryChooseLabel": {
+    "message": "Elegir “$title$”",
+    "description": "aria-label of a row's tick.",
+    "placeholders": {
+      "title": {
+        "content": "$1"
+      }
+    }
+  },
+  "libraryTwin": {
+    "message": "Mismo título que otro favorito",
+    "description": "Tooltip of the Same title badge (libraryTwinShort): another different drama of the library bears the drama's title."
+  },
+  "libraryTwinShort": {
+    "message": "Mismo título",
+    "description": "Badge of a drama whose title another different drama of the library bears (its tooltip: libraryTwin)."
+  },
+  "libraryRunning": {
+    "message": "Descargando",
+    "description": "A row's status (followed by saved/total)."
+  },
+  "libraryQueued": {
+    "message": "En cola",
+    "description": "A row's status: a waiting job will download it."
+  },
+  "libraryOpen": {
+    "message": "Abrir en TikTok",
+    "description": "Tooltip of a row's Open on TikTok icon button: the drama in a normal tab."
+  },
+  "libraryOpenLabel": {
+    "message": "Abrir “$title$” en TikTok",
+    "description": "aria-label of a row's Open on TikTok icon button (its tooltip: libraryOpen).",
+    "placeholders": {
+      "title": {
+        "content": "$1"
+      }
+    }
+  },
+  "librarySaveRefused": {
+    "message": "No se pudo guardar la biblioteca en este equipo ($reason$): se vuelve a leer de TikTok la próxima vez.",
+    "description": "Said once when chrome.storage.local refused the library (a cache: nothing stops).",
+    "placeholders": {
+      "reason": {
+        "content": "$1"
+      }
+    }
+  },
+  "popupLibrary": {
+    "message": "Abrir mi biblioteca · $count$ dramas",
+    "description": "Popup button; $count$ is TikTok's count the library kept.",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "popupLibraryOpen": {
+    "message": "Abrir mi biblioteca",
+    "description": "Popup button before the library has a count."
+  },
+  "jobFavorites": {
+    "message": "Listar tus favoritos",
+    "description": "Queue label: the favorites list job."
+  },
+  "settingsHeading": {
+    "message": "Ajustes",
+    "description": "Heading of the settings card."
+  },
+  "settingQuality": {
+    "message": "Calidad",
+    "description": "Setting label."
+  },
+  "qualityCompatible": {
+    "message": "Compatible (el mejor H.264)",
+    "description": "Quality option."
+  },
+  "qualityBest": {
+    "message": "La mejor (mayor tasa de bits, cualquier códec)",
+    "description": "Quality option."
+  },
+  "settingThumbnail": {
+    "message": "Portada",
+    "description": "Setting label."
+  },
+  "thumbnailEmbed": {
+    "message": "Incrustada en el video",
+    "description": "Cover option."
+  },
+  "thumbnailBoth": {
+    "message": "Incrustada y además como imagen aparte",
+    "description": "Cover option."
+  },
+  "thumbnailFile": {
+    "message": "Solo como imagen aparte",
+    "description": "Cover option."
+  },
+  "thumbnailNone": {
+    "message": "Ninguna",
+    "description": "Cover option."
+  },
+  "settingNameFormat": {
+    "message": "Nombres de archivo",
+    "description": "Setting label."
+  },
+  "settingPace": {
+    "message": "Ritmo",
+    "description": "Setting label."
+  },
+  "paceFixed": {
+    "message": "Una pausa aleatoria entre episodios",
+    "description": "Pace option."
+  },
+  "paceHuman": {
+    "message": "Humano: más o menos lo que dura un episodio",
+    "description": "Pace option."
+  },
+  "settingDelayMin": {
+    "message": "Pausa entre episodios, mínimo (s)",
+    "description": "Setting label."
+  },
+  "settingDelayMax": {
+    "message": "Pausa entre episodios, máximo (s)",
+    "description": "Setting label."
+  },
+  "settingRestEvery": {
+    "message": "Un descanso más largo cada (episodios)",
+    "description": "Setting label."
+  },
+  "settingRestMin": {
+    "message": "Descanso largo, mínimo (s)",
+    "description": "Setting label."
+  },
+  "settingRestMax": {
+    "message": "Descanso largo, máximo (s)",
+    "description": "Setting label."
+  },
+  "settingReport": {
+    "message": "Guardar un informe de los episodios que no se descargaron",
+    "description": "Setting label (a checkbox)."
+  },
+  "settingReportHint": {
+    "message": "Un archivo JSON en Downloads/DramaFetch/reports: por cada episodio que no se descargó, su estado, mensaje, causa probable, las peticiones hechas (servidores, códigos HTTP, tamaños) y la entrada de la lista que TikTok sirvió a tu sesión; nunca tus cookies.",
+    "description": "Hint under the report setting."
+  },
+  "settingAlerts": {
+    "message": "Avisarme cuando termine un drama",
+    "description": "Setting label (a checkbox): a notification from Chrome as each drama a download job finishes."
+  },
+  "settingAlertsHint": {
+    "message": "Una notificación de Chrome por cada drama que termina una descarga: descargado, o los episodios por reintentar, con un botón Reintentar. ¿No aparece ninguna? Permite las notificaciones de Chrome en Windows (Configuración → Sistema → Notificaciones) y comprueba que el Asistente de concentración (No molestar) esté desactivado.",
+    "description": "Hint under the alert setting."
+  },
+  "settingAutoRetry": {
+    "message": "Reintentar por su cuenta lo que no se descargó",
+    "description": "Setting label (a checkbox): one automatic retry of a drama's episodes that did not download for a reason a retry can change (DramaFetch 1.8.0)."
+  },
+  "settingAutoRetryHint": {
+    "message": "Cuando la descarga de un drama termina con episodios que no se descargaron por algo que un reintento puede cambiar (una transferencia cortada, un archivo que no pasó su comprobación, un error de red), DramaFetch pone en cola un reintento de ellos, igual que pulsar Reintentar: el descanso entre descargas, una lista nueva, las pausas de siempre. Nunca después de que TikTok rechazara una solicitud, durante la espera de 30 minutos ni después de una detención, y nunca para episodios bloqueados, protegidos con DRM o servidos cortos.",
+    "description": "Hint under the automatic retry setting."
+  },
+  "settingsHint": {
+    "message": "Los nombres de archivo pueden usar {series}, {number}, {n}, {title} y {id}. Las pausas solo pueden alargarse respecto de las predeterminadas (4–9 s entre episodios, 60–120 s cada 10): más rápido nunca es seguro frente a TikTok.",
+    "description": "Hint of the settings card."
+  },
+  "saveSettings": {
+    "message": "Guardar ajustes",
+    "description": "Button."
+  },
+  "resetSettings": {
+    "message": "Predeterminados",
+    "description": "Button."
+  },
+  "settingsSaved": {
+    "message": "Ajustes guardados.",
+    "description": "Status."
+  },
+  "settingsRefused": {
+    "message": "No se guardó: $reason$",
+    "description": "Status.",
+    "placeholders": {
+      "reason": {
+        "content": "$1"
+      }
+    }
+  },
+  "alertCompleteTitle": {
+    "message": "✓ $name$ — descargado",
+    "description": "Notification title: every episode of the drama the session may play is on disk (its report says complete).",
+    "placeholders": {
+      "name": {
+        "content": "$1"
+      }
+    }
+  },
+  "alertNothingPlayableTitle": {
+    "message": "$name$ — nada que tu cuenta pueda reproducir",
+    "description": "Notification title instead of alertCompleteTitle when the drama's report says complete but the session may play none of its episodes (every one locked): nothing was saved, so no ✓ and no “downloaded”; alertNoneOnDisk is its message.",
+    "placeholders": {
+      "name": {
+        "content": "$1"
+      }
+    }
+  },
+  "alertAllOnDisk": {
+    "message": "Los $count$ episodios están en el disco$locked$.",
+    "description": "Notification message of a complete drama. $locked$ is empty, or “ — ” and its locked episodes in the words of its report line (“ — 2 locked (61, 62)”).",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      },
+      "locked": {
+        "content": "$2"
+      }
+    }
+  },
+  "alertOneOnDisk": {
+    "message": "1 episodio está en el disco$locked$.",
+    "description": "The same, when the session may play one episode of the drama — others may be locked, so never “its only episode” ($locked$ as in alertAllOnDisk).",
+    "placeholders": {
+      "locked": {
+        "content": "$1"
+      }
+    }
+  },
+  "alertNoneOnDisk": {
+    "message": "Tu cuenta no puede reproducir ninguno de sus episodios$locked$.",
+    "description": "The same, for a complete drama whose every episode is locked ($locked$ as in alertAllOnDisk: never empty here).",
+    "placeholders": {
+      "locked": {
+        "content": "$1"
+      }
+    }
+  },
+  "alertRetryTitle": {
+    "message": "⚠ $name$ — $count$ episodios por reintentar",
+    "description": "Notification title: episodes of the drama did not download (failed, or left by a stop); its Retry button queues them again.",
+    "placeholders": {
+      "name": {
+        "content": "$1"
+      },
+      "count": {
+        "content": "$2"
+      }
+    }
+  },
+  "alertRetryTitleOne": {
+    "message": "⚠ $name$ — 1 episodio por reintentar",
+    "description": "The same, for one episode.",
+    "placeholders": {
+      "name": {
+        "content": "$1"
+      }
+    }
+  },
+  "alertRetryMessage": {
+    "message": "$episodes$ no se descargaron.",
+    "description": "Notification message: the episodes (E03, E07, E12) — at most ten, then alertMore.",
+    "placeholders": {
+      "episodes": {
+        "content": "$1"
+      }
+    }
+  },
+  "alertRetryMessageOne": {
+    "message": "$episode$ no se descargó.",
+    "description": "The same, for one episode (E03).",
+    "placeholders": {
+      "episode": {
+        "content": "$1"
+      }
+    }
+  },
+  "alertMissingMessage": {
+    "message": "$episodes$ no están en la lista de TikTok.",
+    "description": "Notification message (3.0.1): the episodes TikTok's list lacked (E61, E62) — at most ten, then alertMore; after alertRetryMessage when some did not download either.",
+    "placeholders": {
+      "episodes": {
+        "content": "$1"
+      }
+    }
+  },
+  "alertMissingMessageOne": {
+    "message": "$episode$ no está en la lista de TikTok.",
+    "description": "The same, for one episode (E61).",
+    "placeholders": {
+      "episode": {
+        "content": "$1"
+      }
+    }
+  },
+  "alertGuessedMessage": {
+    "message": "$episodes$ no se pidieron: la lista de TikTok los hacía parecer bloqueados.",
+    "description": "Notification message (3.0.1): the free episodes DramaFetch did not ask TikTok for because its own rules guessed they were locked (a short header, no play address) — E03, E17, at most ten, then alertMore; Retry asks for them anyway.",
+    "placeholders": {
+      "episodes": {
+        "content": "$1"
+      }
+    }
+  },
+  "alertGuessedMessageOne": {
+    "message": "$episode$ no se pidió: la lista de TikTok lo hacía parecer bloqueado.",
+    "description": "The same, for one episode (E03), when the list gave no hint.",
+    "placeholders": {
+      "episode": {
+        "content": "$1"
+      }
+    }
+  },
+  "alertGuessedMessageOneHint": {
+    "message": "$episode$ no se pidió: la lista de TikTok lo hacía parecer bloqueado ($hint$).",
+    "description": "The same, for one episode (E03), with what the list said of it (plays 2 s of 3 s; no play address).",
+    "placeholders": {
+      "episode": {
+        "content": "$1"
+      },
+      "hint": {
+        "content": "$2"
+      }
+    }
+  },
+  "alertMore": {
+    "message": "$episodes$ y $count$ más",
+    "description": "The first ten episodes named, and how many more did not download.",
+    "placeholders": {
+      "episodes": {
+        "content": "$1"
+      },
+      "count": {
+        "content": "$2"
+      }
+    }
+  },
+  "alertRetryButton": {
+    "message": "Reintentar",
+    "description": "The notification's button: what the tab's Retry button does for that drama."
+  },
+  "alertIncompleteTitle": {
+    "message": "$name$ — sin completar",
+    "description": "Notification title: the drama has nothing to retry but is not complete (a gap in TikTok's list, an episode TikTok did not list, a list it refused); its report line is the message.",
+    "placeholders": {
+      "name": {
+        "content": "$1"
+      }
+    }
+  },
+  "alertListIncompleteTitle": {
+    "message": "⚠ $name$ — puede que la lista de TikTok esté incompleta",
+    "description": "Notification title (3.0.1): the drama has nothing to retry but TikTok's list itself is short — a number missing that the job did not take, or the list ended early while TikTok's count is unknown; its report line is the message.",
+    "placeholders": {
+      "name": {
+        "content": "$1"
+      }
+    }
+  },
+  "alertStoppedTitle": {
+    "message": "DramaFetch se detuvo: $reason$",
+    "description": "Notification title at the end of a download job that stopped with dramas never started; the reason as the tab shows it.",
+    "placeholders": {
+      "reason": {
+        "content": "$1"
+      }
+    }
+  },
+  "alertNotStarted": {
+    "message": "$count$ dramas no se iniciaron: descárgalos de nuevo más tarde",
+    "description": "Notification message under alertStoppedTitle.",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "alertNotStartedOne": {
+    "message": "1 drama no se inició: descárgalo de nuevo más tarde",
+    "description": "The same, for one drama."
+  },
+  "alertAutoRetryTitle": {
+    "message": "↻ $name$ — reintentando $count$ episodios",
+    "description": "Notification title instead of alertRetryTitle when DramaFetch queued its one automatic retry of the drama's episodes that did not download (DramaFetch 1.8.0): no button, the retry is queued already.",
+    "placeholders": {
+      "name": {
+        "content": "$1"
+      },
+      "count": {
+        "content": "$2"
+      }
+    }
+  },
+  "alertAutoRetryTitleOne": {
+    "message": "↻ $name$ — reintentando 1 episodio",
+    "description": "The same, for one episode.",
+    "placeholders": {
+      "name": {
+        "content": "$1"
+      }
+    }
+  },
+  "alertAutoRetryMessage": {
+    "message": "$episodes$ no se descargaron: DramaFetch los intenta una vez más por su cuenta.",
+    "description": "Notification message under alertAutoRetryTitle: the episodes the automatic retry takes (E03, E07) — at most ten, then alertMore.",
+    "placeholders": {
+      "episodes": {
+        "content": "$1"
+      }
+    }
+  },
+  "alertAutoRetryMessageOne": {
+    "message": "$episode$ no se descargó: DramaFetch lo intenta una vez más por su cuenta.",
+    "description": "The same, for one episode (E03).",
+    "placeholders": {
+      "episode": {
+        "content": "$1"
+      }
+    }
+  },
+  "alertAutoRetryAgain": {
+    "message": "DramaFetch lo intenta una vez más por su cuenta.",
+    "description": "Notification message ending (3.0.1), after alertMissingMessage under alertAutoRetryTitle: the automatic retry lists the drama again and asks for those episodes once more."
+  },
+  "alertAfterAutoRetry": {
+    "message": "Tras un reintento automático.",
+    "description": "Notification context line of the drama's alert at the end of its automatic retry (downloaded, episodes to retry, or not complete) when the retry did not stop."
+  },
+  "alertAutoRetryNotRun": {
+    "message": "No se reintentó automáticamente: $reason$",
+    "description": "Notification context line of the episodes-to-retry alert of a drama whose automatic retry never ran: a stop took it out of the queue, it was refused at its start, or Stop or an error ended it before any request (the reason as the tab shows it).",
+    "placeholders": {
+      "reason": {
+        "content": "$1"
+      }
+    }
+  },
+  "testHeading": {
+    "message": "Modo de prueba",
+    "description": "Heading of the test card (test copy only)."
+  },
+  "testLabel": {
+    "message": "Ajustes de prueba (JSON), que solo respeta esta copia de prueba de la extensión",
+    "description": "Label of the test settings box."
+  },
+  "testSave": {
+    "message": "Guardar ajustes de prueba",
+    "description": "Button."
+  },
+  "popupDownload": {
+    "message": "Descargar esta serie",
+    "description": "Popup button: the DramaFetch tab downloads this tab's whole series (the job a paste of it queues)."
+  },
+  "popupOpen": {
+    "message": "Abrir DramaFetch",
+    "description": "Popup button."
+  },
+  "popupSeries": {
+    "message": "Serie $id$",
+    "description": "Popup: the series of this tab.",
+    "placeholders": {
+      "id": {
+        "content": "$1"
+      }
+    }
+  },
+  "popupHint": {
+    "message": "Abre un microdrama de TikTok para descargar la serie completa, o pega enlaces en la pestaña de DramaFetch.",
+    "description": "Popup hint."
+  },
+  "popupFavoritesHint": {
+    "message": "Para abrir tu biblioteca, muestra primero Favoritos → Drama en tu perfil de TikTok y vuelve a pulsar DramaFetch.",
+    "description": "Popup hint on a TikTok profile page before its Favorites → Drama list was shown."
+  },
+  "legalNotice": {
+    "message": "DramaFetch is for personal, offline viewing of episodes that your own TikTok account can already watch. It does not unlock paid episodes and does not bypass DRM or access controls; locked episodes are listed and skipped. Downloading may breach TikTok's Terms of Service, and the videos belong to their creators and studios — you are responsible for how you use this tool.",
+    "description": "The README's legal notice, verbatim, in English (both locales)."
+  },
+  "legalNoticeSpanish": {
+    "message": "DramaFetch es para ver sin conexión, de forma personal, episodios que tu propia cuenta de TikTok ya puede ver. No desbloquea episodios de pago y no elude el DRM ni los controles de acceso; los episodios bloqueados se listan y se omiten. Descargar puede infringir las Condiciones del servicio de TikTok, y los videos pertenecen a sus creadores y estudios — eres responsable de cómo usas esta herramienta.",
+    "description": "The legal notice in Spanish (both locales)."
+  }
+}
