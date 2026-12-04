@@ -1,0 +1,534 @@
+/* DramaFetch 2.0.0 (the owner's request of 2026-11-22: “colores más vivos”): a brighter palette —
+   a pink-to-violet header, one colour per card, filled status badges, a tinted pause line and
+   Waiting rows — in which every text keeps a contrast of at least 4.5:1 with what it sits on
+   (WCAG AA), in the light and the dark scheme alike: `node tools/contrast.js` checks it, and
+   `tests/contrast.test.js` with it. Every colour is a token below; every rule that sets a text
+   colour says what it sits on — its own background, or `on: <tokens>` —, every background that
+   holds text says which texts (`text: <tokens>`) or that it holds none (`no text`), and `ui:` names
+   the outlines that must reach 3:1 (a focus ring, a field's border). The header's gradient is the
+   same in both schemes. */
+:root {
+  color-scheme: light dark;
+  /* the page and its cards */
+  --bg: #f7f2ff;
+  --card: #ffffff;
+  --text: #1d1433;
+  --muted: #5a5074;
+  --border: #e3d6f6;
+  --shadow: rgba(76, 29, 149, 0.16);
+  /* text fields */
+  --field: #ffffff;
+  --field-border: #8b7ab2;
+  --placeholder: #6b6185;
+  --focus: #7c3aed;
+  /* the accent: Download, Retry, Save settings, a tick, a downloading drama's bar */
+  --accent: #db0f5c;
+  --accent-hover: #b30b4b;
+  --accent-text: #ffffff;
+  /* the other buttons; Stop */
+  --btn: #f1eaff;
+  --btn-hover: #e2d4ff;
+  --btn-border: #cdbbf0;
+  --btn-text: #2b1a55;
+  --danger: #cf1240;
+  --danger-hover: #a80e33;
+  --danger-text: #ffffff;
+  /* links, a button drawn as a link, and the library's Open on TikTok icon */
+  --link: #6d28d9;
+  --link-hover: #5b21b6;
+  /* each card's colour: its top edge and its heading */
+  --edge-pink: #ec4899;
+  --edge-violet: #8b5cf6;
+  --edge-cyan: #06b6d4;
+  --edge-amber: #f59e0b;
+  --edge-gray: #94a3b8;
+  --ink-pink: #be185d;
+  --ink-violet: #6d28d9;
+  --ink-cyan: #0e7490;
+  --ink-amber: #b45309;
+  /* the statuses: a line's colour on a card; a badge's text on its own tint */
+  --ok: #15803d;
+  --bad: #be123c;
+  --warn: #a14400;
+  --ok-bg: #dcfce7;
+  --ok-fg: #166534;
+  --bad-bg: #ffe4e6;
+  --bad-fg: #9f1239;
+  --warn-bg: #fef3c7;
+  --warn-fg: #92400e;
+  --run-bg: #ede9fe;
+  --run-fg: #5b21b6;
+  --wait-bg: #cffafe;
+  --wait-fg: #155e75;
+  --gone-bg: #eeeaf5;
+  --gone-fg: #4f4668;
+  /* the banners (a refusal's cooldown, a second tab), the pause line */
+  --banner-bg: #fff0f3;
+  --banner-fg: #9f1239;
+  --banner-edge: #e11d48;
+  --pause-bg: #f3e8ff;
+  --pause-fg: #6b21a8;
+  --pause-edge: #a855f7;
+  /* the Waiting card's rows: a drama to download, a retry, a listing */
+  --queue-bg: #ecfeff;
+  --queue-edge: #06b6d4;
+  --queue-retry-bg: #f5f3ff;
+  --queue-retry-edge: #8b5cf6;
+  --queue-list-bg: #fffbeb;
+  --queue-list-edge: #f59e0b;
+  --id-ink: #0e6a80;
+  /* the library: the selection bar, a ticked row and a row whose drama downloads (5.0.0: the
+     approved sketch's tints) */
+  --bar-bg: #2e1065;
+  --bar-hover: #4c1d95;
+  --bar-text: #ffffff;
+  --bar-note: #ddd6fe;
+  --bar-line: #c4b5fd;
+  /* the selection bar while nothing is ticked (5.0.0): quiet — a light tint, muted text */
+  --bar-idle-bg: #f7f3ff;
+  --bar-idle-line: #e3d6f6;
+  --row-ticked: #fff0f6;
+  --row-running: #f5f3ff;
+  /* the header, both schemes */
+  --hero-1: #c2185b;
+  --hero-2: #7c3aed;
+  --hero-3: #4338ca;
+  --hero-text: #ffffff;
+  --hero-soft: #fde7f3;
+  --hero-line: rgba(255, 255, 255, 0.6);
+  --hero-badge: #ffffff;
+  --hero-ink: #be185d;
+  --hero-idle: #0e7490;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #120c1f;
+    --card: #1c1530;
+    --text: #f4efff;
+    --muted: #b8acd6;
+    --border: #3b2d5e;
+    --shadow: rgba(0, 0, 0, 0.45);
+    --field: #150f25;
+    --field-border: #8a77bf;
+    --placeholder: #a497c6;
+    --focus: #c4b5fd;
+    --accent: #ff4d94;
+    --accent-hover: #ff7ab0;
+    --accent-text: #1a0714;
+    --btn: #2a2046;
+    --btn-hover: #382b5d;
+    --btn-border: #54428a;
+    --btn-text: #f4efff;
+    --danger: #ff5c7a;
+    --danger-hover: #ff8399;
+    --danger-text: #1a0714;
+    --link: #c4b5fd;
+    --link-hover: #ddd6fe;
+    --edge-pink: #ff4d94;
+    --edge-violet: #a78bfa;
+    --edge-cyan: #22d3ee;
+    --edge-amber: #fbbf24;
+    --edge-gray: #64748b;
+    --ink-pink: #ff8fc7;
+    --ink-violet: #c4b5fd;
+    --ink-cyan: #67e8f9;
+    --ink-amber: #fcd34d;
+    --ok: #4ade80;
+    --bad: #ff7a8f;
+    --warn: #fbbf24;
+    --ok-bg: #0e3b23;
+    --ok-fg: #86efac;
+    --bad-bg: #4a1022;
+    --bad-fg: #fda4af;
+    --warn-bg: #432707;
+    --warn-fg: #fcd34d;
+    --run-bg: #2e1a5e;
+    --run-fg: #d8b4fe;
+    --wait-bg: #083344;
+    --wait-fg: #67e8f9;
+    --gone-bg: #2a2340;
+    --gone-fg: #c9bfe3;
+    --banner-bg: #3f0d1f;
+    --banner-fg: #fecdd3;
+    --banner-edge: #ff4d6d;
+    --pause-bg: #2e1a5e;
+    --pause-fg: #e9d5ff;
+    --pause-edge: #c084fc;
+    --queue-bg: #0b2c38;
+    --queue-edge: #22d3ee;
+    --queue-retry-bg: #251b42;
+    --queue-retry-edge: #a78bfa;
+    --queue-list-bg: #33260a;
+    --queue-list-edge: #fbbf24;
+    --id-ink: #67e8f9;
+    --bar-bg: #ede9fe;
+    --bar-hover: #ddd6fe;
+    --bar-text: #2e1065;
+    --bar-note: #5b21b6;
+    --bar-line: #6d28d9;
+    --bar-idle-bg: #221a3a;
+    --bar-idle-line: #3b2d5e;
+    --row-ticked: #3a1631;
+    --row-running: #2a1f4a;
+  }
+}
+* { box-sizing: border-box; }
+/* `hidden` always hides, whatever display a rule gives the element */
+[hidden] { display: none !important; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+a { color: var(--link); /* on: --card --bg */ }
+:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; /* ui: --focus on --card --bg --row-ticked --row-running --banner-bg */ }
+::placeholder { color: var(--placeholder); /* on: --field */ }
+
+/* the header: the gradient, the title, the version, the section links and the state badge */
+.top { display: flex; align-items: center; gap: 10px 14px; width: calc(100% - 32px); max-width: 1328px; margin: 0 auto; padding: 10px 18px; color: var(--hero-text); background: linear-gradient(120deg, var(--hero-1) 0%, var(--hero-2) 55%, var(--hero-3) 100%); border-radius: 0 0 16px 16px; box-shadow: 0 10px 26px -14px var(--shadow); }
+.top img { background: var(--hero-badge); border-radius: 7px; padding: 2px; /* no text */ }
+.top .titles { flex: 1; }
+.top :focus-visible { outline-color: var(--hero-text); /* ui: --hero-text on --hero-1 --hero-2 --hero-3 */ }
+.title-line { display: flex; align-items: baseline; gap: 8px; }
+.version { font-size: 0.72rem; color: var(--muted); /* on: --bg */ } /* the manifest's version: what chrome://extensions shows, so a user can tell which build is loaded */
+.top .version { color: var(--hero-soft); /* on: --hero-1 --hero-2 --hero-3 */ }
+h1 { font-size: 1.35rem; margin: 0; }
+.top h1 { font-size: 1.2rem; }
+h2 { font-size: 1.08rem; margin: 0 0 10px; }
+/* two columns (DramaFetch 5.0.0, the owner's decision of 2026-11-30: “que a un lado se pongan las
+   descargas”, and the approved sketch A's split): the banners across the top, the library on the
+   left taking the free width, the downloads on the right about 380 px wide — below the library once
+   the window is too narrow for both side by side (under about 1066 px: the library's 640 px are its
+   narrow layout's 600 px and its card's edges, so beside the downloads it always has its columns) */
+main { max-width: 1360px; margin: 0 auto; padding: 14px 16px 24px; display: flex; flex-wrap: wrap; align-items: flex-start; gap: 14px; }
+main > .banner { flex: 1 1 100%; }
+.downloads { flex: 1 1 380px; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+
+/* the cards: a coloured top edge and heading — the box pink, Waiting cyan, Done green, Settings amber, the test card grey, the others violet */
+.card { background: var(--card); border: 1px solid var(--border); border-top: 4px solid var(--edge-violet); border-radius: 14px; padding: 14px 16px; box-shadow: 0 8px 22px -16px var(--shadow); /* text: --text */ }
+#input-card { border-top-color: var(--edge-pink); }
+#queue-card { border-top-color: var(--edge-cyan); }
+#done-card { border-top-color: var(--ok); }
+#settings-card { border-top-color: var(--edge-amber); }
+#test-card { border-top-color: var(--edge-gray); }
+#input-card h2 { color: var(--ink-pink); /* on: --card */ }
+#favorites-card h2, #progress-card h2 { color: var(--ink-violet); /* on: --card */ }
+#queue-card h2 { color: var(--ink-cyan); /* on: --card */ }
+#done-card h2 { color: var(--ok); /* on: --card */ }
+/* a card's heading with its button on the right: Downloading now and Stop, Done and Show all */
+.card-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 0 0 8px; }
+.card-head h2 { flex: 1 1 auto; margin: 0; }
+/* a heading's count, muted (sketch A): `Waiting · 3` */
+.heading-count { font-size: 0.85rem; font-weight: 600; color: var(--muted); /* on: --card */ }
+details.card > summary { cursor: pointer; font-weight: 700; }
+#settings-card > summary { color: var(--ink-amber); /* on: --card */ }
+details.card[open] > summary { margin-bottom: 10px; }
+label { display: block; margin: 0 0 6px; }
+textarea, input[type="text"], input[type="number"], input[type="search"], select { width: 100%; font: inherit; color: var(--text); background: var(--field); border: 1px solid var(--field-border); border-radius: 8px; padding: 7px 9px; /* ui: --field-border on --card */ }
+textarea { resize: vertical; font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-size: 0.9rem; }
+input[type="checkbox"] { accent-color: var(--accent); }
+/* the box's two options, folded (5.0.0): they count for the next paste or Enter only */
+.options { margin: 8px 0 0; font-size: 0.9rem; }
+.options > summary { cursor: pointer; color: var(--muted); /* on: --card */ }
+.options label { display: flex; gap: 8px; align-items: baseline; margin: 6px 0 0; }
+.options .hint { margin: 6px 0 0; }
+
+/* the buttons: the accent for what downloads and saves, red for Stop, the others tinted */
+.buttons { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 12px 0 0; }
+button { font: inherit; font-weight: 600; cursor: pointer; border: 1px solid var(--btn-border); background: var(--btn); color: var(--btn-text); border-radius: 8px; padding: 7px 14px; }
+button:hover:not(:disabled) { background: var(--btn-hover); color: var(--btn-text); }
+button.primary, #retry-button, #settings-save { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
+button.primary:hover:not(:disabled), #retry-button:hover:not(:disabled), #settings-save:hover:not(:disabled) { background: var(--accent-hover); border-color: var(--accent-hover); color: var(--accent-text); }
+#stop-button { background: var(--danger); border-color: var(--danger); color: var(--danger-text); }
+#stop-button:hover:not(:disabled) { background: var(--danger-hover); border-color: var(--danger-hover); color: var(--danger-text); }
+button:disabled { opacity: 0.45; cursor: not-allowed; }
+.hint, .meta { color: var(--muted); font-size: 0.88rem; /* on: --card --bg */ }
+.status { min-height: 1.2em; margin: 8px 0 0; font-size: 0.92rem; overflow-wrap: anywhere; }
+/* the library's status line, close to the bar and the column heads, keeps one whole line of room
+   while it says nothing (as in 4.1.0) and one line it stays (5.0.0): it sits above the rows, so a
+   message — a row's Download, Download selected dramas — moves no row under the pointer; a longer
+   one ends in “…”, whole in the line's tooltip (`setLibraryStatus`) and for a screen reader. The
+   box's status line takes no room while it says nothing (sketch A): below it only the downloads'
+   cards, which a paste moves anyway */
+#favorites-status { min-height: 1.45em; line-height: 1.45; margin-top: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#input-status:empty { min-height: 0; margin: 0; }
+.status.error { color: var(--bad); font-weight: 600; /* on: --card */ }
+.status.ok { color: var(--ok); font-weight: 600; /* on: --card */ }
+.banner { border-radius: 12px; padding: 12px 16px; border: 1px solid var(--banner-edge); border-left-width: 6px; color: var(--banner-fg); background: var(--banner-bg); overflow-wrap: anywhere; }
+.countdown { font-weight: 700; }
+
+/* Downloading now (5.0.0; hidden while nothing runs): the job, then the drama it downloads; its bar —
+   the run's own episodes, the ones saved or found on disk over all of them —; the episode saved last;
+   the pause line; what the downloader does */
+#progress-card p { margin: 6px 0 0; }
+#progress-current { font-weight: 600; overflow-wrap: anywhere; color: var(--text); /* on: --card */ }
+.progress-line { display: flex; align-items: center; gap: 10px; margin: 6px 0 0; }
+#progress-bar { flex: 1 1 auto; min-width: 0; height: 8px; accent-color: var(--accent); }
+#progress-count { font-size: 0.85rem; font-weight: 600; white-space: nowrap; color: var(--muted); /* on: --card */ }
+#progress-activity { overflow-wrap: anywhere; }
+.pause { font-weight: 600; color: var(--pause-fg); background: var(--pause-bg); border-left: 4px solid var(--pause-edge); border-radius: 10px; padding: 6px 12px; }
+.badge { display: inline-block; padding: 1px 9px; border-radius: 999px; background: var(--btn); color: var(--btn-text); font-size: 0.8rem; font-weight: 600; white-space: nowrap; margin-right: 4px; }
+.badge.done, .badge.complete { color: var(--ok-fg); background: var(--ok-bg); }
+.badge.twin { color: var(--gone-fg); background: var(--gone-bg); }
+.badge.skipped { color: var(--warn-fg); background: var(--warn-bg); }
+.badge.skipped[data-status="skipped-exists"], .badge.queued { color: var(--wait-fg); background: var(--wait-bg); } /* already on disk; waiting in the queue */
+.badge.skipped[data-status="skipped-locked"] { color: var(--gone-fg); background: var(--gone-bg); }
+.badge.failed, .badge.incomplete { color: var(--bad-fg); background: var(--bad-bg); }
+.badge.running { color: var(--run-fg); background: var(--run-bg); }
+.badge.idle { color: var(--wait-fg); background: var(--wait-bg); }
+
+/* the header's section links (every section stays on the page: no hidden tabs) and its state badge;
+   too narrow for one line — a phone — (5.0.0): the icon, the name, the version and
+   the badge at the right on the first line, the three links on the next; a badge with no room beside
+   the name sits at the end of its own line, never alone at the left */
+.top { flex-wrap: wrap; }
+nav.sections { display: flex; flex-wrap: wrap; gap: 6px; }
+.top #app-status { margin-left: auto; }
+nav.sections a { padding: 4px 12px; border-radius: 999px; color: var(--hero-text); border: 1px solid var(--hero-line); text-decoration: none; font-weight: 600; font-size: 0.9rem; /* on: --hero-1 --hero-2 --hero-3 */ }
+nav.sections a:hover, nav.sections a:focus-visible { background: var(--hero-badge); color: var(--hero-ink); }
+.top .badge.idle { color: var(--hero-idle); background: var(--hero-badge); font-weight: 700; }
+.top .badge.running { color: var(--hero-ink); background: var(--hero-badge); font-weight: 700; }
+@media (max-width: 640px) { nav.sections { order: 1; flex-basis: 100%; } }
+@media (max-width: 660px) { :lang(es) nav.sections { order: 1; flex-basis: 100%; } } /* Spanish's longer words */
+@media (max-width: 360px) {
+  .top { column-gap: 10px; padding: 10px 12px; }
+  .top h1 { font-size: 1.1rem; }
+  .top .title-line { gap: 6px; }
+  .top #app-status { padding: 1px 7px; }
+  nav.sections { gap: 4px; }
+  nav.sections a { padding: 4px 7px; font-size: 0.85rem; }
+}
+
+/* the library: the user's TikTok Bookmark as a compact list (DramaFetch 5.0.0, the owner's decision of
+   2026-11-30: “que la library sea más compacta”, “hasta 20 dramas por página”) — one row per drama, no
+   cover, 20 a page —; Queued / Downloading while a job holds a drama, no other status (3.0.0) */
+.library { flex: 999 1 640px; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; } /* the left column (5.0.0) */
+/* its head (5.0.0, the approved sketch A): one row — the heading, the connection line
+   (the dot, then `Read from your TikTok tab (@you) · 2 min ago · TikTok counts 946 dramas`), Update
+   from TikTok at its end; the connection line takes the width between them, its text beside the
+   button, and, short of room, wraps inside itself (never the button). In a card
+   too narrow for it to fit there on two lines, the heading and the button keep the first line and
+   the connection line takes the next one; a button with no room beside the heading sits at the end
+   of its own line. Under the head, small muted lines only while they add something (the stale
+   warning, the refresh hint, the count while it says more) */
+.library-head { display: flex; align-items: center; gap: 8px 14px; }
+.library-head h2 { flex: none; margin: 0; }
+/* the connection line is a grid cell: the line shown (the dot and its text) at the cell's end,
+   beside the button, on the middle of the row — on a row of its own, at its start and top — and,
+   hidden in the same cell, its room (below). `text-wrap: pretty` (Chrome 117 on; before, the plain
+   wrap): no word alone on its last line (`dramas` under `… TikTok counts 45`), on as many lines as
+   the plain wrap — its copies wrap the same way, so the cell's height still holds the line */
+.connection-line { display: grid; flex: 1 1 0; grid-template-columns: minmax(0, 1fr); justify-items: end; align-items: center; min-width: 0; margin: 0; font-size: 0.85rem; color: var(--muted); text-wrap: pretty; /* on: --card */ }
+.library-head button.refresh { flex: none; margin-left: auto; }
+@container library (max-width: 740px) {
+  .library-head { flex-wrap: wrap; }
+  .connection-line { order: 1; flex-basis: 100%; justify-items: start; align-items: start; }
+}
+/* the dot on the middle of the line's first line, also when a narrow card wraps it */
+.connection-line .dot { width: 9px; height: 9px; margin-top: calc((1.45em - 9px) / 2); border-radius: 999px; background: var(--muted); flex: none; /* no text */ }
+.connection-line .dot.connected { background: var(--ok); box-shadow: 0 0 0 3px var(--ok-bg); /* no text */ }
+.connection-shown { grid-area: 1 / 1; display: flex; align-items: flex-start; gap: 8px; min-width: 0; }
+.connection-text { min-width: 0; overflow-wrap: anywhere; }
+/* the line keeps its height as the minutes go by, and the age (`2 min ago`) its own width: hidden
+   copies of the line, one per unit with the widest age it says — just now, 59 min, 23 h and 999 d
+   ago (app.js `renderConnection`) —, share its cell and wrap as it does (the dot's 9 px and its 8
+   px gap as their padding, the age's digits all one width, the age kept whole), so the cell keeps
+   the height of the tallest: the next minute never gives the head a line more or less, which moved
+   the whole list under the pointer, and no blank opens after the age, as a room kept in the age's
+   place did. Each ` · ` hangs on the word before it (a no-break space): no line starts with one */
+.library-age { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.connection-room { display: contents; }
+.connection-room > span { grid-area: 1 / 1; visibility: hidden; padding-left: 17px; overflow-wrap: anywhere; }
+.library-note { margin: 4px 0 0; font-size: 0.85rem; }
+.stale { color: var(--warn); /* on: --card */ }
+button.refresh { display: inline-flex; align-items: center; gap: 6px; font-size: 0.85rem; padding: 5px 10px; }
+.library-tools { display: flex; flex-wrap: wrap; gap: 8px 10px; align-items: center; margin: 10px 0 0; }
+.library-tools input[type="search"] { flex: 1 1 220px; width: auto; }
+.library-tools select { width: auto; }
+.select-shown { display: flex; gap: 6px; align-items: baseline; margin: 0; font-size: 0.92rem; }
+/* the selection bar — always there, as in 4.1.0, so that a first tick, Clear selection or Download
+   selected dramas moves no row under the pointer: `K selected · E episodes`, the note, Clear selection
+   and Download selected dramas, on one line when the column is wide enough (sketch A). With a tick it
+   is sketch A's dark block, its buttons plain; with none it is quiet — a light tint, muted text, both
+   buttons disabled. Both looks take the same room at every width: the same border and padding; the
+   count keeps the width of a two-digit selection of four-digit episodes, whatever the font: a hidden
+   copy of `99 selected · 9999 episodes` (its digits all one width) shares its grid cell — an em-based
+   width held in one font and not in a wider one —, so the bar wraps the same with any such count — a count with more digits (100 dramas ticked, or
+   ten that hold 10 000 episodes) is wider, and at some widths the bar may then take one more line:
+   the documented limit —; the note takes the free width and, short of room, wraps inside itself on two
+   lines no taller than the buttons; the two buttons stay together, at the bar's end — on a line of
+   their own when the line has no room for them, the one that does not fit beside the other under it */
+.selection-bar { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; margin: 10px 0 0; padding: 7px 12px; border: 1px solid var(--bar-bg); border-radius: 12px; background: var(--bar-bg); color: var(--bar-text); }
+.selection-bar .selection-count { display: inline-grid; max-width: 100%; font-weight: 600; font-variant-numeric: tabular-nums; }
+.selection-count > span { grid-area: 1 / 1; min-width: 0; }
+#favorites-selection-room { visibility: hidden; } /* `99 selected · 9999 episodes`, in the page's language */
+@container library (max-width: 280px) { :lang(es) .selection-bar .selection-count { font-size: 0.82rem; } } /* a phone: still one line */
+.selection-bar .selection-note { flex: 1 1 11rem; min-width: 0; font-size: 0.8rem; line-height: 1.25; text-wrap: balance; color: var(--bar-note); /* on: --bar-bg */ }
+.selection-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px 10px; margin-left: auto; }
+.selection-bar button { font-size: 0.88rem; padding: 5px 10px; }
+.selection-bar button.primary { margin-left: auto; } /* wrapped under Clear selection: at the bar's end */
+.selection-bar button:not(.primary) { background: var(--bar-bg); color: var(--bar-text); border-color: var(--bar-line); }
+.selection-bar button:not(.primary):hover:not(:disabled) { background: var(--bar-hover); color: var(--bar-text); }
+.selection-bar :focus-visible { outline-color: var(--bar-text); /* ui: --bar-text on --bar-bg */ }
+/* nothing ticked: quiet (its buttons disabled, never focused: the page hands their focus over) */
+.selection-bar.empty { border-color: var(--bar-idle-line); background: var(--bar-idle-bg); color: var(--muted); }
+.selection-bar.empty .selection-note { color: var(--muted); /* on: --bar-idle-bg */ }
+.selection-bar.empty button:not(.primary) { background: var(--btn); color: var(--btn-text); border-color: var(--btn-border); }
+.selection-bar.empty :focus-visible { outline-color: var(--focus); /* ui: --focus on --bar-idle-bg */ }
+/* the list: the tick, the drama (its title and the twins' Same title badge), its episodes, its length
+   (muted), its Download and its Open on TikTok — the column heads above it in the same columns: every
+   column but the drama's a fixed width (each row is a grid of its own, every cell placed on its one
+   line), wide enough for its longest text in either language. While a job holds the drama, its status
+   is a cell of its own drawn in the figures' place, never in the title's wrapping flow (where a title
+   that filled its line pushed it onto a new line, and the rows below moved under the pointer):
+   Queued over the length, the episodes still shown; Downloading over both figures, its badge — which
+   carries the count — over its thin bar. Badge, gap and bar (about 27 px) are lower than the row's
+   own buttons (32 px), so a row's height never changes with its status */
+#favorites-card { container: library / inline-size; }
+.drama-head, .drama-row { display: grid; grid-template-columns: 28px minmax(0, 1fr) 112px 88px 140px; gap: 4px 10px; align-items: center; }
+.drama-row > * { grid-row: 1; }
+.drama-row > .pick { grid-column: 1; }
+.drama-row > .drama-main { grid-column: 2; }
+.drama-row > .favorite-episodes { grid-column: 3; }
+.drama-row > .favorite-length, .drama-row.queued > .drama-status { grid-column: 4; }
+.drama-row.running > .drama-status { grid-column: 3 / 5; }
+.drama-row > .drama-actions { grid-column: 5; }
+.drama-row.queued > .favorite-length, .drama-row.running > .favorite-episodes, .drama-row.running > .favorite-length { visibility: hidden; }
+.drama-head { margin-top: 4px; padding: 4px 6px; border-bottom: 1px solid var(--border); font-size: 0.78rem; font-weight: 600; color: var(--muted); /* on: --card */ }
+.drama-list { list-style: none; margin: 0; padding: 0; }
+.drama-row { padding: 5px 6px; border-bottom: 1px solid var(--border); font-size: 0.9rem; }
+.drama-row.running { background: var(--row-running); /* text: --text */ }
+/* a ticked row: tinted, as in the approved sketch — over a downloading row's tint too (every row has its .pick) */
+.drama-row:has(.pick input:checked) { background: var(--row-ticked); /* text: --text */ }
+.drama-row .pick { display: flex; align-items: center; justify-content: center; flex: 0 0 28px; min-height: 28px; margin: 0; cursor: pointer; }
+.drama-row .pick input { width: 16px; height: 16px; margin: 0; }
+.drama-main { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; min-width: 0; }
+.favorite-title { font-weight: 600; overflow-wrap: anywhere; }
+.drama-main .badge, .drama-status .badge { margin-right: 0; font-size: 0.75rem; }
+/* the status: its badge over its bar, never lower than a figure's line (1.45em), so that where it
+   stands alone on a phone's second line that line keeps the figures' height */
+.drama-status { display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 2px; min-width: 0; min-height: 1.45em; }
+.drama-progress { width: 90px; height: 6px; accent-color: var(--accent); /* ui: --accent on --card --row-ticked --row-running */ } /* only while its drama downloads */
+.favorite-episodes { white-space: nowrap; }
+.favorite-length { white-space: nowrap; color: var(--muted); /* on: --card --row-ticked --row-running */ }
+.drama-actions { display: flex; align-items: center; justify-content: flex-end; gap: 4px; }
+/* a row's own Download: the accent, a little smaller than the other buttons */
+.drama-actions button.primary { font-size: 0.85rem; padding: 4px 12px; }
+/* a row's Open on TikTok: an icon drawn inline in the button's own colour (no image file, nothing
+   fetched), its name in its aria-label and its title */
+button.icon { display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; padding: 0; border-color: var(--border); background: none; color: var(--link); /* on: --card --row-ticked --row-running */ }
+/* a button drawn as a link */
+button.link { background: none; border: none; padding: 4px 2px; color: var(--link); text-decoration: underline; font-size: 0.88rem; /* on: --card */ }
+button.link:hover:not(:disabled) { background: none; color: var(--link-hover); /* on: --card */ }
+/* under the list: Previous, `21–40 of 946`, Next — always there, each button disabled at its end */
+.library-pager { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 12px; }
+.library-pager button { padding: 4px 12px; font-size: 0.88rem; }
+/* the page line keeps one width on every page of a list: a hidden copy of the widest line that list
+   can show (`946–946 of 946`, each number with the count's digits, all digits of one width) shares
+   its grid cell, so a page turn never moves Next sideways nor onto another line — it stays under
+   the pointer (the page scrolls by what the pager moved up or down: app.js `turnLibraryPage`) */
+.library-page { display: inline-grid; justify-items: center; font-variant-numeric: tabular-nums; }
+.library-page > span { grid-area: 1 / 1; }
+#library-page-room { visibility: hidden; }
+/* a narrow library — a phone, a narrow window or column —: no column heads, each row the tick and the
+   drama on its first line, then its episodes, its length and its buttons, never a sideways scroll. A
+   held row's status takes the figures' place on that line: Queued after the episodes, Downloading at
+   their indent — its badge over its bar, lower than the buttons beside it */
+@container library (max-width: 600px) {
+  .drama-head { display: none; }
+  .drama-row { display: flex; flex-wrap: wrap; }
+  .drama-main { flex: 1 1 calc(100% - 38px); }
+  .favorite-episodes { margin-left: 38px; }
+  .drama-actions { margin-left: auto; }
+  .drama-row.queued > .favorite-length, .drama-row.running > .favorite-episodes, .drama-row.running > .favorite-length { display: none; }
+  .drama-row.running > .drama-status { margin-left: 38px; }
+}
+/* a library card of 376 px or less (a window of about 442 px or less), where the longest second line
+   — Spanish figures, or a held row's status, then the buttons, with the row's padding: 369 px for a
+   drama under 10 hours (`488 episodios`, `4 h 48 min`), 375 px with two-digit hours (`10 h 48 min`)
+   — may not fit: the buttons on a line of their own in every row, idle or held, never in some rows
+   only (they zig-zagged down the list) */
+@container library (max-width: 376px) { .drama-actions { flex-basis: 100%; } }
+/* there the second line holds the figures or the status alone, as high as the figures' text:
+   Downloading's badge and its bar side by side, the bar shorter when the line is short of room */
+@container library (max-width: 376px) {
+  .drama-status { flex-direction: row; align-items: center; gap: 8px; }
+  .drama-progress { flex: 0 1 90px; min-width: 0; }
+}
+/* Done (5.0.0): one entry per drama, the newest last, the last four shown until Show all (Show fewer
+   folds them back) — its outcome (✓ complete; ⚠ not complete: red with episodes to retry or an error,
+   amber otherwise), its name, saved / total and the report line's details; unfolded, the list's
+   warnings, the episodes that did not download, the locked ones (muted) and the episodes downloaded.
+   An entry with nothing to unfold (a drama a Stop left not started) is the same line without a
+   chevron, its count where the others' is */
+.done-list { list-style: none; margin: 0; padding: 0; }
+.done-list > li { border-bottom: 1px solid var(--border); }
+.done-entry > summary, .done-line { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; padding: 7px 2px; }
+.done-entry > summary { cursor: pointer; list-style: none; }
+.done-line { padding-right: 26px; }
+.done-entry > summary::-webkit-details-marker { display: none; }
+.done-icon { flex: none; width: 16px; height: 16px; }
+.done-icon.ok { color: var(--ok); /* on: --card */ }
+.done-icon.warn { color: var(--warn); /* on: --card */ }
+.done-icon.bad { color: var(--bad); /* on: --card */ }
+.done-name { flex: 1 1 0; min-width: 0; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.done-count { font-size: 0.85rem; font-weight: 600; white-space: nowrap; color: var(--muted); /* on: --card */ }
+.done-chevron { flex: none; width: 16px; height: 16px; color: var(--muted); /* on: --card */ }
+.done-entry[open] > summary .done-chevron { transform: rotate(90deg); }
+.done-note { flex: 1 1 100%; padding-left: 24px; font-size: 0.84rem; overflow-wrap: anywhere; color: var(--muted); /* on: --card */ }
+.done-entry.warn .done-note { color: var(--warn); font-weight: 600; /* on: --card */ }
+.done-entry.bad .done-note { color: var(--bad); font-weight: 600; /* on: --card */ }
+.done-body { padding: 0 2px 10px 24px; font-size: 0.85rem; }
+.done-rows { width: 100%; border-collapse: collapse; }
+.done-rows td { text-align: left; padding: 4px 6px; border-bottom: 1px solid var(--border); vertical-align: baseline; }
+.done-rows tr[data-number] > td:first-child { white-space: nowrap; font-weight: 600; } /* `E05`; a warning's text wraps */
+.done-rows td.message { overflow-wrap: anywhere; }
+.done-rows tr.locked td { color: var(--muted); /* on: --card */ }
+/* a narrow Done card — the downloads' column beside the library, a phone —: each row on two lines,
+   the episode and its badge, then its message the whole width */
+#done-card { container: done / inline-size; }
+@container done (max-width: 420px) {
+  .done-rows, .done-rows tbody { display: block; }
+  .done-rows tr { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; padding: 4px 0; border-bottom: 1px solid var(--border); }
+  .done-rows td { display: block; padding: 0 6px; border-bottom: none; }
+  .done-rows td.message { flex: 1 1 100%; }
+}
+/* the list's warnings (3.0.1): information, warn-coloured when the list itself is incomplete */
+tr.series-warning td { color: var(--muted); font-size: 0.85rem; overflow-wrap: anywhere; /* on: --card */ }
+tr.series-warning.warn td { color: var(--warn); font-weight: 600; /* on: --card */ }
+.done-summary { margin: 6px 0 0; overflow-wrap: anywhere; color: var(--ok); /* on: --card */ }
+/* the episodes that did not download, every job's (3.0.1), in one compact box under Done: how many,
+   what is retried on its own, Retry, Save the report and what became of the report */
+#failed-block { margin-top: 10px; padding: 10px 12px; border: 1px solid var(--banner-edge); border-radius: 12px; background: var(--banner-bg); /* text: --banner-fg --muted --bad */ }
+#failed-heading { font-size: 1rem; margin: 0; color: var(--banner-fg); /* on: --banner-bg */ }
+#failed-block .meta { margin: 4px 0 0; color: var(--muted); /* on: --banner-bg */ }
+#failed-block .buttons { margin-top: 8px; }
+#failed-block .buttons button { font-size: 0.85rem; padding: 4px 12px; } /* sketch A's: the English Retry on one line in the 380 px column */
+#failed-block .buttons button { text-wrap: balance; } /* narrower (a phone): two even lines, never `(3)` alone */
+#failed-report { overflow-wrap: anywhere; }
+#failed-report.error { color: var(--bad); /* on: --banner-bg */ }
+
+/* the Waiting card (2.0.0): one row per drama still to run — what the row is, the drama's name, its
+   whole id (never cut; one click selects it all, to copy), or the muted note while its name is not
+   known —, tinted by kind: a drama to download, a retry, a listing of the favorites. Compact since
+   5.0.0: the id on a small line of its own, the separator before it not shown */
+#queue-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.queue-row { padding: 5px 10px; border-radius: 8px; font-size: 0.9rem; color: var(--text); background: var(--queue-bg); border-left: 4px solid var(--queue-edge); overflow-wrap: anywhere; }
+.queue-row.retry, .queue-row.autoretry { color: var(--text); background: var(--queue-retry-bg); border-left-color: var(--queue-retry-edge); }
+.queue-row.favorites { color: var(--text); background: var(--queue-list-bg); border-left-color: var(--queue-list-edge); }
+.queue-what { color: var(--run-fg); font-weight: 700; /* on: --queue-bg --queue-retry-bg --queue-list-bg */ }
+.queue-name { font-weight: 600; }
+.queue-sep, .queue-note { color: var(--muted); /* on: --queue-bg --queue-retry-bg --queue-list-bg */ }
+.queue-note { font-style: italic; }
+.queue-id { display: block; font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-size: 0.85em; font-weight: 600; color: var(--id-ink); white-space: nowrap; user-select: all; cursor: text; /* on: --queue-bg --queue-retry-bg --queue-list-bg */ }
+.queue-sep:has(+ .queue-id), .queue-id + .queue-sep { display: none; }
+
+/* the toolbar popup: its title on the header's gradient */
+.popup .title-line { margin: -14px -16px 2px; padding: 12px 16px; color: var(--hero-text); background: linear-gradient(120deg, var(--hero-1) 0%, var(--hero-2) 55%, var(--hero-3) 100%); }
+.popup .version { color: var(--hero-soft); /* on: --hero-1 --hero-2 --hero-3 */ }
+
+/* the settings: a label beside its field, or above it in a narrow card (the downloads' column) */
+#settings-card { container: settings / inline-size; }
+.grid { display: grid; grid-template-columns: minmax(180px, 1fr) 2fr; gap: 8px 12px; align-items: center; }
+.grid label { margin: 0; }
+@container settings (max-width: 480px) {
+  .grid { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+  .grid input[type="checkbox"] { justify-self: start; margin-bottom: 6px; }
+}
+.legal { max-width: 1360px; margin: 0 auto; padding: 0 16px 28px; color: var(--muted); font-size: 0.85rem; border-top: 1px solid var(--border); /* on: --bg */ }

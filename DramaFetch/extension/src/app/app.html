@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title data-i18n="appTitle">DramaFetch</title>
+<link rel="icon" href="../../icons/icon48.png">
+<link rel="stylesheet" href="app.css">
+<script type="module" src="app.js"></script>
+</head>
+<body>
+<header class="top">
+  <img src="../../icons/icon48.png" alt="" width="24" height="24">
+  <div class="titles">
+    <div class="title-line"><h1 data-i18n="appTitle">DramaFetch</h1><span id="version" class="version"></span></div>
+  </div>
+  <nav class="sections" data-i18n-aria-label="navLabel" aria-label="Sections">
+    <a href="#library" data-i18n="navLibrary">Library</a>
+    <a href="#downloads" data-i18n="navDownloads">Downloads</a>
+    <a href="#settings-card" data-i18n="navSettings">Settings</a>
+  </nav>
+  <span id="app-status" class="badge idle" data-state="idle" data-finished="0" data-i18n="statusIdle">idle</span>
+</header>
+
+<main>
+  <section id="duplicate-banner" class="banner" role="alert" hidden>
+    <span data-i18n="duplicateTab">DramaFetch is already open in another tab: use that one (one engine at a time).</span>
+  </section>
+
+  <section id="cooldown-banner" class="banner" role="alert" hidden>
+    <strong data-i18n="cooldownTitle">TikTok refused a request.</strong>
+    <span id="cooldown-text"></span>
+    <span id="cooldown-left" class="countdown"></span>
+  </section>
+
+  <div id="library" class="library">
+    <p id="library-empty" class="card hint" data-i18n="libraryEmpty">Your library is empty: open your TikTok profile → Favorites → Drama, then DramaFetch's toolbar button → Open my library. DramaFetch then shows every drama you keep there.</p>
+    <section class="card" id="favorites-card" hidden aria-labelledby="favorites-heading">
+      <div class="library-head">
+        <h2 id="favorites-heading" data-i18n="favoritesHeading">Your TikTok library</h2>
+        <p id="library-connection" class="connection-line"><span class="connection-shown"><span id="library-dot" class="dot" aria-hidden="true"></span><span class="connection-text"><span id="library-source"></span>&nbsp;· <span id="library-age" class="library-age"></span>&nbsp;· <span id="library-total"></span></span></span><span id="library-line-room" class="connection-room" aria-hidden="true"></span></p>
+        <button type="button" id="library-refresh" class="refresh"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"></path><path d="M21 4v5h-5"></path></svg><span data-i18n="libraryRefresh">Update from TikTok</span></button>
+      </div>
+      <p id="favorites-count" class="meta library-note" hidden></p>
+      <p id="library-stale" class="meta stale library-note" hidden></p>
+      <p id="library-refresh-hint" class="meta library-note" hidden data-i18n="libraryRefreshHint">To update, open your TikTok profile → Favorites → Drama in a tab of this Chrome.</p>
+      <div class="library-tools">
+        <input type="search" id="favorites-filter" spellcheck="false" autocomplete="off" data-i18n-placeholder="favoritesFilterPlaceholder" data-i18n-aria-label="favoritesFilterPlaceholder">
+        <select id="library-sort" data-i18n-aria-label="librarySortLabel" aria-label="Sort">
+          <option value="recent" data-i18n="librarySortRecent">Most recent first</option>
+          <option value="title" data-i18n="librarySortTitle">Title A–Z</option>
+          <option value="episodes" data-i18n="librarySortEpisodes">Most episodes</option>
+        </select>
+        <label class="select-shown"><input type="checkbox" id="favorites-select-all"> <span data-i18n="favoritesSelectShown">Select all shown</span></label>
+      </div>
+      <div id="selection-bar" class="selection-bar empty">
+        <span class="selection-count"><span id="favorites-selection"></span><span id="favorites-selection-room" aria-hidden="true"></span></span>
+        <span class="selection-note" data-i18n="librarySelectionNote">downloaded one after the other, with the usual pauses</span>
+        <div class="selection-actions">
+          <button type="button" id="library-clear" data-i18n="libraryClear">Clear selection</button>
+          <button type="button" id="library-download" class="primary"><span data-i18n="libraryDownload">Download selected</span></button>
+        </div>
+      </div>
+      <p id="favorites-status" class="status" role="status"></p>
+      <div class="drama-head" aria-hidden="true"><span></span><span data-i18n="libraryColDrama">Drama</span><span data-i18n="libraryColEpisodes">Episodes</span><span data-i18n="libraryColLength">Length</span><span></span></div>
+      <ul id="favorites-list" class="drama-list" aria-labelledby="favorites-heading"></ul>
+      <div class="library-pager">
+        <button type="button" id="library-prev" aria-controls="favorites-list" data-i18n="libraryPrev">Previous</button>
+        <span class="library-page meta"><span id="library-page"></span><span id="library-page-room" aria-hidden="true"></span></span>
+        <button type="button" id="library-next" aria-controls="favorites-list" data-i18n="libraryNext">Next</button>
+      </div>
+      <p class="hint" data-i18n="libraryHint">No password and no separate API: DramaFetch reads the same list your profile shows, from your own TikTok tab, with pauses. Nothing downloads until you ask.</p>
+      <p class="hint" data-i18n="favoritesHint">Reading the whole list takes 1–2 minutes (about 50 pages, a pause before each). Download on a row downloads that drama; Download selected dramas downloads the ticked ones one after the other — exactly as pasting their links would, skipping the episodes already on disk.</p>
+    </section>
+  </div>
+
+  <div id="downloads" class="downloads">
+    <section class="card" id="input-card">
+      <h2 data-i18n="linksHeading">Series to download</h2>
+      <label for="links" data-i18n="linksLabel">Paste one or more series links (any episode of each) or series IDs, one per line: each whole drama downloads at once, one after the other</label>
+      <textarea id="links" rows="2" spellcheck="false" autocomplete="off" data-i18n-placeholder="linksPlaceholder"></textarea>
+      <details id="paste-options" class="options">
+        <summary id="paste-options-summary" data-i18n="pasteOptions">Options for the next paste</summary>
+        <label><input type="checkbox" id="include-locked"> <span data-i18n="includeLockedLabel">Also ask for locked episodes (TikTok decides; usually they fail)</span></label>
+        <label><input type="checkbox" id="recheck"> <span data-i18n="recheckLabel">Look again at series found complete in the last 24 hours</span></label>
+        <p class="hint" data-i18n="linksHint">Keep pasting while DramaFetch works: what you paste joins the queue (Waiting) and downloads in its turn, with the usual pauses — each drama listed right before its own downloads. Typed IDs: press Enter (Shift+Enter for a new line). The options for the next paste count for that paste or Enter, then clear. Keep this tab open while DramaFetch works.</p>
+      </details>
+      <p id="input-status" class="status" role="status"></p>
+    </section>
+
+    <section class="card" id="progress-card" hidden aria-labelledby="progress-heading">
+      <div class="card-head">
+        <h2 id="progress-heading" data-i18n="progressHeading">Downloading now</h2>
+        <button type="button" id="stop-button" data-i18n="stopButton">Stop</button>
+      </div>
+      <p id="progress-current"></p>
+      <div id="progress-line" class="progress-line" hidden>
+        <progress id="progress-bar" max="1" value="0" aria-hidden="true"></progress>
+        <span id="progress-count"></span>
+      </div>
+      <p id="progress-last" class="meta" hidden></p>
+      <p id="progress-pause" class="pause" hidden></p>
+      <p id="progress-activity" class="meta"></p>
+    </section>
+
+    <section class="card" id="queue-card" hidden aria-labelledby="queue-heading">
+      <div class="card-head">
+        <h2 id="queue-heading" tabindex="-1"><span data-i18n="queueHeading">Waiting</span> <span id="queue-count" class="heading-count"></span></h2>
+        <button type="button" id="queue-all" class="link" aria-controls="queue-list" aria-expanded="false" hidden></button>
+      </div>
+      <ul id="queue-list"></ul>
+    </section>
+
+    <section class="card" id="done-card" hidden aria-labelledby="done-heading">
+      <div class="card-head">
+        <h2 id="done-heading" tabindex="-1" data-i18n="doneHeading">Done</h2>
+        <button type="button" id="done-all" class="link" aria-controls="report-lines" aria-expanded="false" hidden></button>
+      </div>
+      <ul id="report-lines" class="done-list" aria-labelledby="done-heading"></ul>
+      <div id="failed-block" hidden>
+        <h3 id="failed-heading"></h3>
+        <p id="failed-auto" class="meta" hidden></p>
+        <div class="buttons">
+          <button type="button" id="retry-button" class="retry"></button>
+          <button type="button" id="report-button" data-i18n="reportButton">Save the report</button>
+        </div>
+        <p id="failed-report" class="meta" hidden></p>
+      </div>
+    </section>
+
+    <details class="card" id="settings-card">
+      <summary data-i18n="settingsHeading">Settings</summary>
+      <form id="settings-form">
+        <div class="grid">
+          <label for="setting-quality" data-i18n="settingQuality">Quality</label>
+          <select id="setting-quality">
+            <option value="compatible" data-i18n="qualityCompatible">Compatible (best H.264)</option>
+            <option value="best" data-i18n="qualityBest">Best (highest bitrate, any codec)</option>
+          </select>
+          <label for="setting-thumbnail" data-i18n="settingThumbnail">Cover</label>
+          <select id="setting-thumbnail">
+            <option value="embed" data-i18n="thumbnailEmbed">Embedded in the video</option>
+            <option value="both" data-i18n="thumbnailBoth">Embedded, and a separate image</option>
+            <option value="file" data-i18n="thumbnailFile">Separate image only</option>
+            <option value="none" data-i18n="thumbnailNone">None</option>
+          </select>
+          <label for="setting-name-format" data-i18n="settingNameFormat">File names</label>
+          <input type="text" id="setting-name-format" spellcheck="false" autocomplete="off">
+          <label for="setting-pace" data-i18n="settingPace">Pace</label>
+          <select id="setting-pace">
+            <option value="fixed" data-i18n="paceFixed">A random pause between episodes</option>
+            <option value="human" data-i18n="paceHuman">Human: about one episode's length</option>
+          </select>
+          <label for="setting-delay-min" data-i18n="settingDelayMin">Pause between episodes, at least (s)</label>
+          <input type="number" id="setting-delay-min" min="0" max="86400" step="0.1">
+          <label for="setting-delay-max" data-i18n="settingDelayMax">Pause between episodes, at most (s)</label>
+          <input type="number" id="setting-delay-max" min="0" max="86400" step="0.1">
+          <label for="setting-rest-every" data-i18n="settingRestEvery">A longer rest every (episodes)</label>
+          <input type="number" id="setting-rest-every" min="1" step="1">
+          <label for="setting-rest-min" data-i18n="settingRestMin">Longer rest, at least (s)</label>
+          <input type="number" id="setting-rest-min" min="0" max="86400" step="1">
+          <label for="setting-rest-max" data-i18n="settingRestMax">Longer rest, at most (s)</label>
+          <input type="number" id="setting-rest-max" min="0" max="86400" step="1">
+          <label for="setting-report" data-i18n="settingReport">Save a report of the episodes that did not download</label>
+          <input type="checkbox" id="setting-report">
+          <label for="setting-alerts" data-i18n="settingAlerts">Alert me when a drama finishes</label>
+          <input type="checkbox" id="setting-alerts">
+          <label for="setting-auto-retry" data-i18n="settingAutoRetry">Retry on its own what did not download</label>
+          <input type="checkbox" id="setting-auto-retry">
+        </div>
+        <p class="hint" data-i18n="settingReportHint">A JSON file in Downloads/DramaFetch/reports: for each episode that did not download, its status, message, probable cause, the requests made (hosts, HTTP statuses, sizes) and the list entry TikTok served to your session — never your cookies.</p>
+        <p class="hint" data-i18n="settingAlertsHint">A notification from Chrome as each drama a download finishes: downloaded, or the episodes to retry, with a Retry button. None shows? Allow Chrome's notifications in Windows (Settings → System → Notifications) and check that Focus assist (Do not disturb) is off.</p>
+        <p class="hint" data-i18n="settingAutoRetryHint">When a drama's download ends with episodes that did not download for a reason a retry can change — a cut transfer, a file that failed its check, a network error —, DramaFetch queues one retry of them, the same as pressing Retry: the rest between downloads, a fresh list, the usual pauses. Never after TikTok refused a request, during the 30-minute cooldown or after a stop, and never for locked, DRM-protected or short-served episodes.</p>
+        <p class="hint" data-i18n="settingsHint">File names may use {series}, {number}, {n}, {title} and {id}. Pauses may only be made longer than the defaults (4–9 s between episodes, 60–120 s every 10): faster is never safe against TikTok.</p>
+        <div class="buttons">
+          <button type="submit" id="settings-save" data-i18n="saveSettings">Save settings</button>
+          <button type="button" id="settings-reset" data-i18n="resetSettings">Defaults</button>
+        </div>
+        <p id="settings-status" class="status" role="status"></p>
+        <p id="pacing-line" class="meta"></p>
+      </form>
+    </details>
+
+    <section class="card" id="test-card" hidden>
+      <h2 data-i18n="testHeading">Test mode</h2>
+      <label for="test-settings" data-i18n="testLabel">Test settings (JSON), honoured only by this test copy of the extension</label>
+      <textarea id="test-settings" rows="4" spellcheck="false"></textarea>
+      <div class="buttons">
+        <button type="button" id="test-settings-save" data-i18n="testSave">Save test settings</button>
+      </div>
+      <p id="test-settings-status" class="status" role="status"></p>
+    </section>
+  </div>
+</main>
+
+<footer class="legal">
+  <p id="legal-en" lang="en" data-i18n="legalNotice">DramaFetch is for personal, offline viewing of episodes that your own TikTok account can already watch. It does not unlock paid episodes and does not bypass DRM or access controls; locked episodes are listed and skipped. Downloading may breach TikTok's Terms of Service, and the videos belong to their creators and studios — you are responsible for how you use this tool.</p>
+  <p id="legal-es" lang="es" data-i18n="legalNoticeSpanish">DramaFetch es para ver sin conexión, de forma personal, episodios que tu propia cuenta de TikTok ya puede ver. No desbloquea episodios de pago y no elude el DRM ni los controles de acceso; los episodios bloqueados se listan y se omiten. Descargar puede infringir las Condiciones del servicio de TikTok, y los videos pertenecen a sus creadores y estudios — eres responsable de cómo usas esta herramienta.</p>
+</footer>
+</body>
+</html>
