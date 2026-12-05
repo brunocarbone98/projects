@@ -32,6 +32,7 @@ from dramafetch.models import (
     DownloadStatus,
     Episode,
     Series,
+    folder_tag,
 )
 
 log = logging.getLogger(__name__)
@@ -117,8 +118,10 @@ def safe_filename(text: str, max_len: int = 80) -> str:
 
 
 def series_dir(out_dir: Path, series: Series) -> Path:
-    """``out_dir / "<series name> [<series id>]"`` — the id keeps renamed series apart."""
-    return out_dir / f"{safe_filename(series.display_name)} [{series.series_id}]"
+    """``out_dir / "<series name> [<series id>]"`` — the id keeps renamed series apart; a site's
+    drama (5.1.0) ``"<series name> [<site>-<id>]"`` (``models.folder_tag``:
+    ``[dramabox-42000026799]``), so that its ids never meet TikTok's."""
+    return out_dir / f"{safe_filename(series.display_name)} [{folder_tag(series.series_id)}]"
 
 
 def validate_name_format(name_format: str) -> None:

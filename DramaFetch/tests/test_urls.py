@@ -171,6 +171,35 @@ def test_another_tiktok_address_inside_a_query_refuses_the_line(text, first):
 
 
 @pytest.mark.parametrize(
+    "second",
+    [
+        "https://www.dramabox.com/drama/42000026799/x",
+        "https://dramabox.com/es/video/42000026799_x/701576084_Episode-9",
+        "https://www.dramaboxdb.com/movie/42000026799",
+        "https://netshort.com/full-episodes/full-throttle-with-my-rival-2103011204422307841",
+        "HTTPS://WEB.NETSHORT.COM/es/episode/x-2103011204468445186",
+    ],
+)
+@pytest.mark.parametrize(
+    "first",
+    [
+        f"https://www.tiktok.com/shortdrama/episode/{SERIES_ID}/1?is_from_webapp=1",
+        f"https://www.tiktok.com/shortdrama/{SERIES_ID}#top",
+        "https://www.tiktok.com/@user/video/7699400000000000001?lang=en",
+    ],
+)
+def test_a_sites_address_inside_a_tiktok_query_refuses_the_line(first, second):
+    """5.1.0: TikTok's query holds no address of any site DramaFetch reads either — a TikTok link
+    with a DramaBox or NetShort link glued to it is refused, never read as TikTok's drama with the
+    site's dropped without a word (the sites' own links refuse TikTok's the same way)."""
+    with pytest.raises(UnsupportedUrlError, match="Not a TikTok short-drama or video URL"):
+        parse_input(first + second)
+    with pytest.raises(UnsupportedUrlError):
+        parse_input(f"{second}?next={first}")  # the other way round
+    assert parse_input(first) is not None and parse_input(second) is not None
+
+
+@pytest.mark.parametrize(
     "text",
     [
         f"https://www.tiktok.com/shortdrama/episode/{SERIES_ID}/1?ref=tiktok.com",

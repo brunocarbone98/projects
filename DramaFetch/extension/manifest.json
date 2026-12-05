@@ -3,7 +3,7 @@
   "name": "__MSG_extName__",
   "short_name": "DramaFetch",
   "description": "__MSG_extDescription__",
-  "version": "5.0.0",
+  "version": "5.1.0",
   "default_locale": "en",
   "minimum_chrome_version": "116",
   "icons": {
@@ -45,7 +45,14 @@
     "https://*.byteoversea.com/*",
     "https://*.ibytedtos.com/*",
     "https://*.ibyteimg.com/*",
-    "https://*.muscdn.com/*"
+    "https://*.muscdn.com/*",
+    "https://www.dramabox.com/*",
+    "https://hwvideoseo.dramaboxdb.com/*",
+    "https://thwztvideo.dramaboxdb.com/*",
+    "https://thwztchapter.dramaboxdb.com/*",
+    "https://netshort.com/*",
+    "https://cfcdn.netshort.com/*",
+    "https://awscover.netshort.com/*"
   ],
   "content_security_policy": {
     "extension_pages": "script-src 'self'; object-src 'self'"

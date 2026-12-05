@@ -60,6 +60,7 @@ from dramafetch.errors import (
     DramaFetchError,
     LoginRequiredError,
     RateLimitedError,
+    SiteBlockedError,
     UnsupportedUrlError,
 )
 from dramafetch.manifest import NAME_PLACEHOLDERS, series_dir, validate_name_format
@@ -76,6 +77,7 @@ from dramafetch.models import (
     SeriesRef,
     VideoRef,
 )
+from dramafetch.sites import site_of_series, source_name
 from dramafetch.urls import parse_input
 
 EXIT_OK = 0
@@ -108,10 +110,24 @@ CHALLENGE_HELP = (
     "(`dramafetch doctor` shows until when). Once it has ended, rerun with --headful and solve "
     "the check in the browser window; fresh cookies from the same browser help too."
 )
+#: 5.1.0: what to do after a site (DramaBox, NetShort) refused a page — a block page, a human
+#: check: DramaFetch never solves one, and there is no browser window to solve it in.
+SITE_CHALLENGE_HELP = (
+    "{site} answered with a block page or a human check, which also starts the 30-minute "
+    "cooldown (`dramafetch doctor` shows until when). DramaFetch never solves it: once the "
+    "cooldown has ended, try again later; if it keeps happening, watch the episodes on {site} "
+    "itself."
+)
+#: 5.1.0: ``--engine yt-dlp`` named with a site's link (a usage error, exit 2, before any request).
+SITE_ENGINE_MESSAGE = (
+    "{site} has no yt-dlp extractor; DramaFetch downloads it itself: drop --engine yt-dlp "
+    "(a site's drama always uses DramaFetch's own site engine)"
+)
 LEGAL_NOTICE = (
-    "DramaFetch is for personal, offline viewing of episodes that your own TikTok account can "
-    "already watch. It does not unlock paid episodes and does not bypass DRM or access controls; "
-    "locked episodes are listed and skipped. Downloading may breach TikTok's Terms of Service, and "
+    "DramaFetch is for personal, offline viewing of episodes that your own TikTok, DramaBox or "
+    "NetShort account — or, for their free episodes, any visitor — can already watch. It does not "
+    "unlock paid episodes and does not bypass DRM or access controls; locked episodes are listed "
+    "and skipped. Downloading may breach the Terms of Service of TikTok, DramaBox or NetShort, and "
     "the videos belong to their creators and studios — you are responsible for how you use this "
     "tool."
 )
@@ -131,8 +147,8 @@ def build_parser() -> argparse.ArgumentParser:
     """The argparse parser (exposed for tests and shell-completion tools)."""
     parser = argparse.ArgumentParser(
         prog="dramafetch",
-        description="Download the TikTok short-drama episodes you can watch, a whole series at a "
-        "time, for personal offline viewing.",
+        description="Download the short-drama episodes you can watch — TikTok's, and the free "
+        "ones of DramaBox and NetShort —, a whole series at a time, for personal offline viewing.",
         epilog=LEGAL_NOTICE,
     )
     parser.add_argument("--version", action="version", version=f"dramafetch {__version__}")
@@ -140,7 +156,10 @@ def build_parser() -> argparse.ArgumentParser:
 
     info = commands.add_parser("info", help="resolve a series and list its episodes (no download)")
     info.add_argument(
-        "url", metavar="URL", help="https://www.tiktok.com/shortdrama/episode/<id>/<n>"
+        "url",
+        metavar="URL",
+        help="https://www.tiktok.com/shortdrama/episode/<id>/<n>, or a DramaBox or NetShort "
+        "drama's link",
     )
     info.add_argument(
         "--json", dest="as_json", action="store_true", help="print the series as JSON"
@@ -158,8 +177,8 @@ def build_parser() -> argparse.ArgumentParser:
         "urls",
         metavar="URL",
         nargs="*",
-        help="series URL (or bare series id); several are downloaded one after the other, each "
-        "resolved right before its own downloads",
+        help="series URL (or bare TikTok series id; a DramaBox or NetShort drama's link); several "
+        "are downloaded one after the other, each resolved right before its own downloads",
     )
     download.add_argument(
         "--from-file",
@@ -228,6 +247,21 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+class _StoreEngine(argparse.Action):
+    """``--engine``: stores the engine, and that it was named (``engine_named``): ``--engine
+    yt-dlp`` named with a site's link is a usage error (5.1.0), the default is not."""
+
+    def __call__(
+        self,
+        parser: argparse.ArgumentParser,
+        namespace: argparse.Namespace,
+        values: Any,
+        option_string: str | None = None,
+    ) -> None:
+        setattr(namespace, self.dest, values)
+        namespace.engine_named = True
+
+
 def _add_out_flag(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "--out",
@@ -265,6 +299,15 @@ def _add_discovery_flags(parser: argparse.ArgumentParser) -> None:
         "--timeout", type=float, default=DiscoveryOptions.timeout_s, metavar="S", help="seconds"
     )
     group.add_argument("--base-url", default=DiscoveryOptions.base_url, help=argparse.SUPPRESS)
+    # 5.1.0, tests only (like --base-url): a site's real origin and the base its requests go to
+    # instead, ORIGIN=BASE, repeatable; with any, an origin not named is refused before it leaves.
+    group.add_argument(
+        "--site-base-url",
+        action="append",
+        default=None,
+        metavar="ORIGIN=BASE",
+        help=argparse.SUPPRESS,
+    )
     # Pagination knobs, hidden like --base-url: tests and diagnostics point them at the fake server.
     group.add_argument(
         "--page-count", type=int, default=DiscoveryOptions.page_count, help=argparse.SUPPRESS
@@ -297,6 +340,7 @@ def _add_download_flags(parser: argparse.ArgumentParser, *, series: bool) -> Non
         "--engine",
         choices=ENGINES,
         default=DownloadOptions.engine,
+        action=_StoreEngine,
         help="yt-dlp (default) downloads each episode's page; browser fetches the play URLs the "
         "episode list already carries, inside one browser session of its own (about half the "
         "requests; series only, uses the discovery browser flags and --cookies)",
@@ -530,6 +574,7 @@ def _validate(args: argparse.Namespace, parser: argparse.ArgumentParser) -> None
     page_delay = getattr(args, "page_delay", None)
     if page_delay is not None and page_delay < 0:
         parser.error("--page-delay must not be negative")
+    args.site_base_urls_parsed = _site_base_urls(getattr(args, "site_base_url", None), parser)
     raw_extractor_args = getattr(args, "extractor_args", None)
     args.extractor_args_parsed = None
     if raw_extractor_args:
@@ -550,6 +595,38 @@ def _validate(args: argparse.Namespace, parser: argparse.ArgumentParser) -> None
             parser.error(f"--name-format: {exc}")
     if getattr(args, "command", None) == "download":
         _collect_series(args, parser)
+        _refuse_engine_for_sites(args, parser, args.series_refs)
+
+
+def _site_base_urls(values: list[str] | None, parser: argparse.ArgumentParser) -> dict[str, str]:
+    """``--site-base-url ORIGIN=BASE`` (tests only) as ``{origin: base}``: both http(s), no path
+    in the origin."""
+    found: dict[str, str] = {}
+    for value in values or []:
+        origin, equals, base = value.partition("=")
+        origin, base = origin.strip().rstrip("/"), base.strip().rstrip("/")
+        if (
+            not equals
+            or not re.fullmatch(r"https?://[^/?#\s]+", origin)
+            or not re.fullmatch(r"https?://[^?#\s]+", base)
+        ):
+            parser.error(f"--site-base-url {value!r}: expected ORIGIN=BASE (two http(s) addresses)")
+        found[origin] = base
+    return found
+
+
+def _refuse_engine_for_sites(
+    args: argparse.Namespace, parser: argparse.ArgumentParser, refs: list[SeriesRef]
+) -> None:
+    """``--engine yt-dlp`` named with a site's link (5.1.0): a usage error, exit 2, before any
+    request — no yt-dlp extractor reads DramaBox or NetShort; DramaFetch's own site engine
+    downloads them (without the flag a site's drama uses it, TikTok's the default engine)."""
+    if not getattr(args, "engine_named", False) or args.engine != "yt-dlp":
+        return
+    for ref in refs:
+        site = site_of_series(ref.series_id)
+        if site is not None:
+            parser.error(SITE_ENGINE_MESSAGE.format(site=site.name))
 
 
 #: In a ``--from-file`` line, whitespace then ``#`` starts a comment (a URL's own ``#fragment``
@@ -666,6 +743,7 @@ def _discovery_options(args: argparse.Namespace) -> DiscoveryOptions:
         page_delay_s=args.page_delay,
         dump_dir=args.dump_raw,
         strategy=args.strategy,
+        site_base_urls=dict(getattr(args, "site_base_urls_parsed", None) or {}),
     )
 
 
@@ -706,7 +784,16 @@ def _download_options(args: argparse.Namespace) -> DownloadOptions:
         recheck=getattr(args, "recheck", False),
         dry_run=args.dry_run,
         extractor_args=getattr(args, "extractor_args_parsed", None),
+        page_delay_s=_page_delay(args),
+        site_base_urls=dict(getattr(args, "site_base_urls_parsed", None) or {}),
     )
+
+
+def _page_delay(args: argparse.Namespace) -> float:
+    """``--page-delay`` (hidden; the list-page pause's minimum), else the default: the site
+    engine pauses as long before every page it reads (5.1.0)."""
+    value = getattr(args, "page_delay", None)
+    return DownloadOptions.page_delay_s if value is None else float(value)
 
 
 # --------------------------------------------------------------------------- commands
@@ -781,7 +868,8 @@ def _cmd_download(args: argparse.Namespace) -> int:
     # Even --dry-run resolves the episode lists, so the cooldown applies to it too.
     if (refused := _refused_by_cooldown()) is not None:
         return refused
-    _warn_without_impersonation(options)
+    if any(site_of_series(ref.series_id) is None for ref in refs):
+        _warn_without_impersonation(options)  # a site's drama never uses yt-dlp
     pacing = engine.PacingState()  # one run: the long break spans every series of the batch
     printer = _SeriesPrinter(options, args.episodes, total=len(refs), pacing=pacing)
     runs = engine.run_batch(
@@ -949,10 +1037,14 @@ def _print_series_table(series: Series, target_dir: Path, on_disk: set[int] | No
     disk_mark = "✓" if _stream_is_utf8(sys.stdout) else "yes"
     episodes = sorted(series.episodes, key=lambda episode: episode.number)
     count = len(episodes)
-    header = f"Series: {_printable(series.display_name)} [{series.series_id}] — {count} episode"
+    source = source_name(series.series_id)
+    site = f" ({source})" if site_of_series(series.series_id) is not None else ""
+    header = (
+        f"Series: {_printable(series.display_name)} [{series.series_id}]{site} — {count} episode"
+    )
     header += "s listed" if count != 1 else " listed"
     if series.total_hint is not None:
-        header += f" (TikTok announces {series.total_hint})"
+        header += f" ({source} announces {series.total_hint})"
     print(header)
     print(f"Output: {_printable(str(target_dir))}")
     print()
@@ -1109,11 +1201,12 @@ class _SeriesPrinter(_RunPrinter):
             if not series.episodes:
                 return  # series_done says so
             # 3.0.1: a requested number TikTok's list lacks up to the series' last episode gets a
-            # row of its own (``not in TikTok's list this time``); past it, it is no episode
+            # row of its own (``not in TikTok's list this time``); past it, it is no episode.
+            # 5.1.0: a site's drama names its site's list (``DramaBox's list does not hold``)
             unlisted = engine.unlisted_requested(series, self._spec)
             if unlisted:
                 _stderr(
-                    "requested episodes TikTok's list does not hold: "
+                    f"requested episodes {source_name(series.series_id)}'s list does not hold: "
                     + engine.format_ranges(engine.compress_ranges(unlisted))
                 )
             ignored = engine.ignored_requested(series, self._spec)
@@ -1167,7 +1260,11 @@ class _SeriesPrinter(_RunPrinter):
         elif run.error_kind == "login":
             _stderr(f"error: {prefix}{error}\n{LOGIN_HELP}")
         elif run.error_kind == "captcha":
-            _stderr(f"error: {prefix}{error}\n{CHALLENGE_HELP}")
+            site = site_of_series(run.ref.series_id)
+            help_text = (
+                SITE_CHALLENGE_HELP.format(site=site.name) if site is not None else CHALLENGE_HELP
+            )
+            _stderr(f"error: {prefix}{error}\n{help_text}")
         else:
             _stderr(f"error: {prefix}{error}")
 
@@ -1531,6 +1628,9 @@ def main(argv: list[str] | None = None) -> int:
     except LoginRequiredError as exc:
         _stderr(f"error: {exc}\n{LOGIN_HELP}")
         return EXIT_LOGIN
+    except SiteBlockedError as exc:
+        _stderr(f"error: {exc}\n{SITE_CHALLENGE_HELP.format(site=exc.site)}")
+        return EXIT_DISCOVERY
     except ChallengeError as exc:
         _stderr(f"error: {exc}\n{CHALLENGE_HELP}")
         return EXIT_DISCOVERY

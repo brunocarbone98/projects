@@ -87,6 +87,8 @@ from dramafetch.models import (
     DownloadStatus,
     Episode,
 )
+from dramafetch.sites import site_of_series
+from dramafetch.sites.base import locked_message
 from dramafetch.thumbnails import (
     COVER_SUFFIXES,
     MAX_COVER_BYTES,
@@ -316,7 +318,16 @@ def locked_result(episode: Episode) -> DownloadResult:
     (:data:`~dramafetch.models.DRM_MARK` first, as every DRM message; without hints
     :data:`PAYLOAD_DRM_MESSAGE`). A payload flag is never the verdict of a download, so the
     manifest does not remember it (``Manifest.drm_protected``): the payload is read again
-    whenever the series is listed."""
+    whenever the series is listed. A site's episode (5.1.0) has its site's words:
+    ``sites.base.locked_message`` (``looks locked: unlock=false — watch it in the DramaBox
+    app``)."""
+    site = site_of_series(episode.series_id)
+    if site is not None:
+        return DownloadResult(
+            episode=episode,
+            status=DownloadStatus.SKIPPED_LOCKED,
+            message=locked_message(site, episode),
+        )
     hints = "; ".join(episode.lock_hints)
     if episode.drm and hints:
         message = f"{DRM_MARK} ({hints}): DramaFetch does not decrypt it"

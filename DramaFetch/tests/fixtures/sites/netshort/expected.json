@@ -1,0 +1,254 @@
+{
+ "full_episodes_page1.html": {
+  "page": "full-episodes",
+  "short_play_id": "2103011204422307841",
+  "name": "Full Throttle with My Rival",
+  "player_path": "/episode/full-throttle-with-my-rival-2103011204422307841",
+  "total_count": 52,
+  "page_num": 1,
+  "page_size": 20,
+  "numbers": [
+   1,
+   2,
+   3,
+   18,
+   19,
+   20
+  ],
+  "entry_keys": [
+   "episodeCover",
+   "episodeId",
+   "episodeIntroduce",
+   "episodeNo",
+   "episodeTitle",
+   "episodeWebCover"
+  ],
+  "next": "https://netshort.com/full-episodes/full-throttle-with-my-rival-2103011204422307841/page/2",
+  "prev": null,
+  "canonical": "https://netshort.com/full-episodes/full-throttle-with-my-rival-2103011204422307841"
+ },
+ "episode_ep1.html": {
+  "page": "player",
+  "short_play_id": "2103011204422307841",
+  "name": "Full Throttle with My Rival",
+  "language": "en_US",
+  "is_delisted": false,
+  "declared_total": 52,
+  "jsonld_number_of_episodes": 52,
+  "listed": 6,
+  "free_numbers": [
+   1,
+   2,
+   9
+  ],
+  "locked_numbers": [
+   10,
+   11,
+   52
+  ],
+  "drama_cover": "https://awscover.netshort.com/tos-vod-mya-v-da59d5a2040f5f77/imageG/production/2103011201565986818/1790925514597-1032727315198878-3比4jpg~tplv-vod-noop.image",
+  "short_play_address": null,
+  "episodes": [
+   {
+    "number": 1,
+    "episode_id": "2105841006934892546",
+    "access": "free",
+    "is_lock_flags": [
+     false,
+     false,
+     false
+    ],
+    "cover": "https://awscover.netshort.com/tos-vod-mya-v-da59d5a2040f5f77/o8g1qvCEGn4yhBEbkRPAyYUQ2FNBfxfQtmRapJ~tplv-vod-noop.image",
+    "page_path": "/episode/full-throttle-with-my-rival-2103011204422307841",
+    "has_media_url": false
+   },
+   {
+    "number": 2,
+    "episode_id": "2105841006964252676",
+    "access": "free",
+    "is_lock_flags": [
+     false,
+     false
+    ],
+    "cover": "https://awscover.netshort.com/tos-vod-mya-v-da59d5a2040f5f77/oEsaBI1YaAlqtyRhWf7DwWIyvBCQokxmQ1poeQ~tplv-vod-noop.image",
+    "page_path": "/episode/full-throttle-with-my-rival-2103011204422307841-ep-2",
+    "has_media_url": false
+   },
+   {
+    "number": 9,
+    "episode_id": "2105841006977114124",
+    "access": "free",
+    "is_lock_flags": [
+     false,
+     false
+    ],
+    "cover": "https://awscover.netshort.com/tos-vod-mya-v-da59d5a2040f5f77/o02pC1gepLfpJ01sBmRkaiQNE4QzLo4dAxvqPh~tplv-vod-noop.image",
+    "page_path": "/episode/full-throttle-with-my-rival-2103011204422307841-ep-9",
+    "has_media_url": false
+   },
+   {
+    "number": 10,
+    "episode_id": "2105841006825840641",
+    "access": "locked",
+    "is_lock_flags": [
+     true,
+     true
+    ],
+    "cover": "https://awscover.netshort.com/tos-vod-mya-v-da59d5a2040f5f77/o4jdHj8MfEC1e14QDgLirfCpInwZlqXFqGmftF~tplv-vod-noop.image",
+    "page_path": "/episode/full-throttle-with-my-rival-2103011204422307841-ep-10",
+    "has_media_url": false
+   },
+   {
+    "number": 11,
+    "episode_id": "2105841017588432897",
+    "access": "locked",
+    "is_lock_flags": [
+     true,
+     true
+    ],
+    "cover": "https://awscover.netshort.com/tos-vod-mya-v-da59d5a2040f5f77/o4df4cP2wapfDQ0IzBaqQJ11moNOEAzARyvhLn~tplv-vod-noop.image",
+    "page_path": "/episode/full-throttle-with-my-rival-2103011204422307841-ep-11",
+    "has_media_url": false
+   },
+   {
+    "number": 52,
+    "episode_id": "2105841017731031043",
+    "access": "locked",
+    "is_lock_flags": [
+     true,
+     true
+    ],
+    "cover": "https://awscover.netshort.com/tos-vod-mya-v-da59d5a2040f5f77/ooUBAsoaDIZKpxqhNDPqdvmwfB0QN7eatDPhQm~tplv-vod-noop.image",
+    "page_path": "/episode/full-throttle-with-my-rival-2103011204422307841-ep-52",
+    "has_media_url": false
+   }
+  ],
+  "current": {
+   "number": 1,
+   "episode_id": "2105841006934892546",
+   "is_lock": false,
+   "jsonld_is_accessible_for_free": true,
+   "duration_s": 234.382,
+   "jsonld_duration": "PT3M54S",
+   "gold_coin_price": 50,
+   "cover": "https://awscover.netshort.com/tos-vod-mya-v-da59d5a2040f5f77/o8g1qvCEGn4yhBEbkRPAyYUQ2FNBfxfQtmRapJ~tplv-vod-noop.image",
+   "subtitle_list": null,
+   "voucher_host": "cfcdn.netshort.com",
+   "voucher_mime": "video_mp4",
+   "voucher_expiry": 1797511800,
+   "playable": true
+  }
+ },
+ "episode_ep2.html": {
+  "page": "player",
+  "short_play_id": "2103011204422307841",
+  "name": "Full Throttle with My Rival",
+  "language": "en_US",
+  "is_delisted": false,
+  "declared_total": 52,
+  "jsonld_number_of_episodes": 52,
+  "listed": 6,
+  "free_numbers": [
+   1,
+   2,
+   9
+  ],
+  "locked_numbers": [
+   10,
+   11,
+   52
+  ],
+  "drama_cover": "https://awscover.netshort.com/tos-vod-mya-v-da59d5a2040f5f77/imageG/production/2103011201565986818/1790925514597-1032727315198878-3比4jpg~tplv-vod-noop.image",
+  "short_play_address": null,
+  "episodes": [
+   {
+    "number": 1,
+    "episode_id": "2105841006934892546",
+    "access": "free",
+    "is_lock_flags": [
+     false,
+     false
+    ],
+    "cover": "https://awscover.netshort.com/tos-vod-mya-v-da59d5a2040f5f77/o8g1qvCEGn4yhBEbkRPAyYUQ2FNBfxfQtmRapJ~tplv-vod-noop.image",
+    "page_path": "/episode/full-throttle-with-my-rival-2103011204422307841",
+    "has_media_url": false
+   },
+   {
+    "number": 2,
+    "episode_id": "2105841006964252676",
+    "access": "free",
+    "is_lock_flags": [
+     false,
+     false,
+     false
+    ],
+    "cover": "https://awscover.netshort.com/tos-vod-mya-v-da59d5a2040f5f77/oEsaBI1YaAlqtyRhWf7DwWIyvBCQokxmQ1poeQ~tplv-vod-noop.image",
+    "page_path": "/episode/full-throttle-with-my-rival-2103011204422307841-ep-2",
+    "has_media_url": false
+   },
+   {
+    "number": 9,
+    "episode_id": "2105841006977114124",
+    "access": "free",
+    "is_lock_flags": [
+     false,
+     false
+    ],
+    "cover": "https://awscover.netshort.com/tos-vod-mya-v-da59d5a2040f5f77/o02pC1gepLfpJ01sBmRkaiQNE4QzLo4dAxvqPh~tplv-vod-noop.image",
+    "page_path": "/episode/full-throttle-with-my-rival-2103011204422307841-ep-9",
+    "has_media_url": false
+   },
+   {
+    "number": 10,
+    "episode_id": "2105841006825840641",
+    "access": "locked",
+    "is_lock_flags": [
+     true,
+     true
+    ],
+    "cover": "https://awscover.netshort.com/tos-vod-mya-v-da59d5a2040f5f77/o4jdHj8MfEC1e14QDgLirfCpInwZlqXFqGmftF~tplv-vod-noop.image",
+    "page_path": "/episode/full-throttle-with-my-rival-2103011204422307841-ep-10",
+    "has_media_url": false
+   },
+   {
+    "number": 11,
+    "episode_id": "2105841017588432897",
+    "access": "locked",
+    "is_lock_flags": [
+     true,
+     true
+    ],
+    "cover": "https://awscover.netshort.com/tos-vod-mya-v-da59d5a2040f5f77/o4df4cP2wapfDQ0IzBaqQJ11moNOEAzARyvhLn~tplv-vod-noop.image",
+    "page_path": "/episode/full-throttle-with-my-rival-2103011204422307841-ep-11",
+    "has_media_url": false
+   },
+   {
+    "number": 52,
+    "episode_id": "2105841017731031043",
+    "access": "locked",
+    "is_lock_flags": [
+     true,
+     true
+    ],
+    "cover": "https://awscover.netshort.com/tos-vod-mya-v-da59d5a2040f5f77/ooUBAsoaDIZKpxqhNDPqdvmwfB0QN7eatDPhQm~tplv-vod-noop.image",
+    "page_path": "/episode/full-throttle-with-my-rival-2103011204422307841-ep-52",
+    "has_media_url": false
+   }
+  ],
+  "current": {
+   "number": 2,
+   "episode_id": "2105841006964252676",
+   "is_lock": false,
+   "jsonld_is_accessible_for_free": true,
+   "duration_s": 153.534,
+   "jsonld_duration": "PT2M33S",
+   "gold_coin_price": 50,
+   "cover": "https://awscover.netshort.com/tos-vod-mya-v-da59d5a2040f5f77/oEsaBI1YaAlqtyRhWf7DwWIyvBCQokxmQ1poeQ~tplv-vod-noop.image",
+   "subtitle_list": null,
+   "voucher_host": "cfcdn.netshort.com",
+   "voucher_mime": "video_mp4",
+   "voucher_expiry": 1797406952,
+   "playable": true
+  }
+ }
+}

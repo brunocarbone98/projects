@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "dramafetch"
-version = "5.0.0"
-description = "Download the TikTok short-drama episodes you are allowed to watch, a whole series at a time, for personal offline viewing."
+version = "5.1.0"
+description = "Download the TikTok short-drama episodes you are allowed to watch, and the free episodes of DramaBox and NetShort, a whole series at a time, for personal offline viewing."
 readme = "README.md"
 requires-python = ">=3.11"
 license = { text = "MIT" }
@@ -35,9 +35,9 @@ where = ["src"]
 testpaths = ["tests"]
 pythonpath = ["src"]
 markers = [
-  "integration: drives a real Chromium against the local fake TikTok server (needs a browser binary)",
+  "integration: end to end against the local fake servers: a real Chromium against the fake TikTok server (needs a browser binary), the site engine against the fake sites server",
 ]
-# Unit tests by default; `pytest -m integration` runs the browser test (the later -m wins).
+# Unit tests by default; `pytest -m integration` runs the end-to-end tests (the later -m wins).
 addopts = "-m 'not integration'"
 
 [tool.ruff]

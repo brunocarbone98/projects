@@ -13,6 +13,70 @@
 
 /** TikTok's web origin (`models.TIKTOK_BASE_URL`); test mode may point the extension elsewhere. */
 export const TIKTOK_BASE_URL = "https://www.tiktok.com";
+/** The site of a series whose id carries none (5.1.0, `models.TIKTOK_SITE`): TikTok's ids are bare digits. */
+export const TIKTOK_SITE = "tiktok";
+/**
+ * TikTok's name in the texts that name whose list or whose refusal it is (5.1.0,
+ * `models.TIKTOK_NAME`): a site's drama names its site there instead (`lib/sites`).
+ */
+export const TIKTOK_NAME = "TikTok";
+/**
+ * What separates a site from its own id in a series id (5.1.0, `models.SITE_KEY_SEPARATOR`):
+ * `dramabox:42000026799`, the key of a site's drama in `chrome.storage.local` (`series:<id>`), the
+ * queue and every batch. A TikTok id never holds one, so TikTok's ids, folders and records are
+ * unchanged.
+ */
+export const SITE_KEY_SEPARATOR = ":";
+/** What stands for {@link SITE_KEY_SEPARATOR} in a folder name (`[dramabox-42000026799]`): Windows refuses a colon. */
+export const FOLDER_TAG_SEPARATOR = "-";
+/** Largest episode number gaps are computed up to (`models.MAX_EPISODE_NUMBER`, `engine.MAX_EPISODE_NUMBER`). */
+export const MAX_EPISODE_NUMBER = 10_000;
+
+/**
+ * The series id of a drama of `site` whose own id is `siteId` (5.1.0, `models.series_key`):
+ * `siteId` itself for TikTok, `<site>:<siteId>` for another site — NetShort's 19-digit ids lie
+ * inside TikTok's range, so the two never meet.
+ * @param {string} site
+ * @param {string} siteId
+ * @returns {string}
+ */
+export function seriesKey(site, siteId) {
+  return site === TIKTOK_SITE ? siteId : `${site}${SITE_KEY_SEPARATOR}${siteId}`;
+}
+
+/**
+ * The site of a series id (`models.site_of`): the part before {@link SITE_KEY_SEPARATOR}, else
+ * TikTok's.
+ * @param {string} seriesId
+ * @returns {string}
+ */
+export function siteOf(seriesId) {
+  const at = seriesId.indexOf(SITE_KEY_SEPARATOR);
+  return at > 0 ? seriesId.slice(0, at) : TIKTOK_SITE;
+}
+
+/**
+ * The site's own id of a series id (`models.site_id_of`): the book id, the short play id; a
+ * TikTok id unchanged.
+ * @param {string} seriesId
+ * @returns {string}
+ */
+export function siteIdOf(seriesId) {
+  const at = seriesId.indexOf(SITE_KEY_SEPARATOR);
+  return at > 0 ? seriesId.slice(at + SITE_KEY_SEPARATOR.length) : seriesId;
+}
+
+/**
+ * What a series folder's name ends with in brackets (5.1.0, `models.folder_tag`): the series id
+ * with its site separator written as {@link FOLDER_TAG_SEPARATOR} — `dramabox-42000026799`; a
+ * TikTok id as it is.
+ * @param {string} seriesId
+ * @returns {string}
+ */
+export function folderTag(seriesId) {
+  return seriesId.replaceAll(SITE_KEY_SEPARATOR, FOLDER_TAG_SEPARATOR);
+}
+
 /** Default episode file name, without extension (`models.DEFAULT_NAME_FORMAT`). */
 export const DEFAULT_NAME_FORMAT = "{series} - Episode {number}";
 /** Where an episode's cover goes (`models.THUMBNAIL_MODES`): into the MP4, both, a file, none. */
@@ -87,20 +151,49 @@ export const LIST_RATE_LIMIT_MESSAGE =
 /** Message of the rows of an episode the state knows to be on disk (`engine.MANIFEST_SKIP_PREFIX`). */
 export const MANIFEST_SKIP_PREFIX = "already downloaded (manifest): ";
 /**
+ * What every row of an episode the list of `source` lacks starts with (`models.not_listed_prefix`):
+ * `not in TikTok's list` ({@link NOT_LISTED_PREFIX}) — or, for a DramaBox or NetShort drama (5.1.0),
+ * `not in DramaBox's list`: whose list it is, never TikTok's for a site's drama.
+ * @param {string} [source]
+ * @returns {string}
+ */
+export function notListedPrefix(source = TIKTOK_NAME) {
+  return `not in ${source}'s list`;
+}
+
+/**
+ * The message of the row of an episode the list of `source` lacks (`models.not_listed_message`,
+ * `report.notListedResults`): {@link NOT_LISTED_AGAIN_MESSAGE} for `again`, else
+ * {@link NOT_LISTED_EARLY_END_MESSAGE} for `earlyEnd`, else {@link NOT_LISTED_MESSAGE} — TikTok's; a
+ * site's drama names its site's list (5.1.0: `not in DramaBox's list this time`).
+ * @param {string} [source]
+ * @param {{earlyEnd?: boolean, again?: boolean}} [options]
+ * @returns {string}
+ */
+export function notListedMessage(source = TIKTOK_NAME, options = {}) {
+  const prefix = notListedPrefix(source);
+  if (options.again === true) return `${prefix} this time`;
+  if (options.earlyEnd === true) return `${prefix}: it ended early`;
+  return prefix;
+}
+
+/**
  * Every row of an episode TikTok's list lacks starts with this (`models.NOT_LISTED_PREFIX`; 3.0.1,
  * the owner's report of 2026-11-27: an episode missing from the list gets a row of its own, never
  * silence): `failed-unavailable`, made without a request (`report.notListedResults`), never
  * recorded in the state, never counted in the failure streak; the report counts it as missing from
  * TikTok's list (a gap), not as a failed download. The tab's **Retry**, the alert's and the
- * automatic retry take it like a plain failure: a fresh listing, then that number.
+ * automatic retry take it like a plain failure: a fresh listing, then that number. A DramaBox or
+ * NetShort drama's row names its site's list instead (5.1.0, {@link notListedPrefix});
+ * `report.isNotListed` knows every source's.
  */
-export const NOT_LISTED_PREFIX = "not in TikTok's list";
+export const NOT_LISTED_PREFIX = notListedPrefix();
 /** The row of a number a whole series' listing lacks once its gap filling is over (`models.NOT_LISTED_MESSAGE`). */
-export const NOT_LISTED_MESSAGE = NOT_LISTED_PREFIX;
+export const NOT_LISTED_MESSAGE = notListedMessage();
 /** The same, past the highest number listed when the listing ended early (`models.NOT_LISTED_EARLY_END_MESSAGE`). */
-export const NOT_LISTED_EARLY_END_MESSAGE = `${NOT_LISTED_PREFIX}: it ended early`;
+export const NOT_LISTED_EARLY_END_MESSAGE = notListedMessage(TIKTOK_NAME, { earlyEnd: true });
 /** The row of a number a selection wanted that its fresh list does not hold (`models.NOT_LISTED_AGAIN_MESSAGE`). */
-export const NOT_LISTED_AGAIN_MESSAGE = `${NOT_LISTED_PREFIX} this time`;
+export const NOT_LISTED_AGAIN_MESSAGE = notListedMessage(TIKTOK_NAME, { again: true });
 /**
  * How an incomplete report line says the listing ended before TikTok said the list was over
  * (`engine.ENDED_EARLY_TEXT`): `TikTok's list ended early: episodes 61, 62 not received`, or

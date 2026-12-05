@@ -42,6 +42,8 @@
 import {
   PY_SPACE,
   QUALITY_MODES,
+  TIKTOK_NAME,
+  TIKTOK_SITE,
   caseless,
   pyDecimalInt,
   pyHead,
@@ -50,6 +52,7 @@ import {
   pyRepr,
   pyScalarText,
   pyStrip,
+  siteOf,
 } from "./messages.js";
 
 /** How deep the recursive searches descend into a payload before giving up. */
@@ -127,6 +130,10 @@ export const LEFT_OUT_REASONS = [LEFT_OUT_HIGHLIGHT, LEFT_OUT_LOCKED, LEFT_OUT_S
  *   ({@link accessOf}, `Episode.guessed_lock`; 3.0.1, the owner's report of 2026-11-27): a free
  *   episode DramaFetch guessed was locked — still skipped before any request, but counted as not
  *   downloaded (`report.seriesReport`), and the tab's **Retry** asks TikTok for it once
+ * @property {string | null} [sitePageUrl] 5.1.0: the episode's own page on its site (`lib/sites`:
+ *   DramaBox's `/video/…`, NetShort's `/episode/…-ep-<n>`; `Episode.site_page_url`), built by the
+ *   adapter from the listing — absent on a TikTok episode. A locked episode's page is listed here
+ *   and never opened
  * @property {Record<string, unknown> | null} raw the item payload (null for an episode built by hand)
  *
  * @typedef {object} Rendition One `video.bitrateInfo` entry with at least one play URL.
@@ -765,12 +772,13 @@ function hasPlayAddress(video) {
  * An {@link Episode} built the way `models.Episode(...)` builds one: an empty `access` derives
  * `locked` from non-empty `lockHints` (or `drm`), else `free`; an access outside `ACCESS_MODES`,
  * or `drm` without `locked`, throws (DramaFetch never decrypts), and so does `guessedLock` on an
- * episode that is not `locked`, or is `drm` or `paid` (3.0.1).
+ * episode that is not `locked`, or is `drm` or `paid` (3.0.1). `sitePageUrl` (5.1.0) is kept only
+ * when given: a TikTok episode has none.
  * @param {{number: number, itemId: string, title: string, seriesId: string,
  *   seriesName?: string | null, author?: string | null, durationS?: number | null,
  *   lockHints?: readonly string[], coverUrl?: string | null, qualityHint?: string | null,
  *   access?: string, paid?: boolean, drm?: boolean, guessedLock?: boolean,
- *   raw?: Record<string, unknown> | null}} fields
+ *   sitePageUrl?: string | null, raw?: Record<string, unknown> | null}} fields
  * @returns {Episode}
  */
 export function makeEpisode(fields) {
@@ -788,7 +796,8 @@ export function makeEpisode(fields) {
   if (guessedLock && (access !== "locked" || drm || paid)) {
     throw new Error("a guessed lock is a locked episode with no DRM, price or entitlement clue");
   }
-  return {
+  /** @type {Episode} */
+  const episode = {
     number: fields.number,
     itemId: fields.itemId,
     title: fields.title,
@@ -805,6 +814,8 @@ export function makeEpisode(fields) {
     guessedLock,
     raw: fields.raw ?? null,
   };
+  if (fields.sitePageUrl !== undefined) episode.sitePageUrl = fields.sitePageUrl;
+  return episode;
 }
 
 /**
@@ -814,6 +825,19 @@ export function makeEpisode(fields) {
  */
 export function isLocked(episode) {
   return episode.access === "locked";
+}
+
+/**
+ * Whether an episode is skipped as locked, without a request (5.1.0, `models.skips_locked`): a
+ * locked TikTok episode unless `includeLocked` (**Also ask for locked episodes** only asks TikTok,
+ * with the same session), and a locked episode of any other site always — DramaFetch never asks
+ * DramaBox or NetShort for an episode the site does not play to a visitor.
+ * @param {{access: string, seriesId: string}} episode
+ * @param {boolean} includeLocked
+ * @returns {boolean}
+ */
+export function skipsLocked(episode, includeLocked) {
+  return isLocked(episode) && (!includeLocked || siteOf(episode.seriesId) !== TIKTOK_SITE);
 }
 
 /**
@@ -1748,13 +1772,16 @@ export function fillCovered(target, count, answer) {
  * numbers listed whenever they differ (`TikTok announces N episodes, M listed`: more listed than it
  * announces, or fewer — 3.0.1, the review's L2: other items received never silence it); when
  * {@link countCheck} finds the list uncertain, what TikTok counts, what was listed and that
- * DramaFetch cannot tell ({@link uncertainText}); the locked count.
+ * DramaFetch cannot tell ({@link uncertainText}); the locked count. `source` (5.1.0) names whose
+ * list it is in those texts: `TikTok` by default, a site's name for its drama (`lib/sites`) —
+ * TikTok's texts are unchanged.
  * @param {readonly Episode[]} episodes
  * @param {number | null} totalHint
- * @param {{duplicates?: readonly Duplicate[], skipped?: readonly SkippedItem[], itemsReceived?: number | null, placed?: readonly Placed[]}} [options]
+ * @param {{duplicates?: readonly Duplicate[], skipped?: readonly SkippedItem[], itemsReceived?: number | null, placed?: readonly Placed[], source?: string}} [options]
  * @returns {string[]}
  */
 export function catalogWarnings(episodes, totalHint, options = {}) {
+  const source = options.source ?? TIKTOK_NAME;
   /** @type {string[]} */
   const warnings = [];
   const numbers = [...new Set(episodes.map((episode) => episode.number))].sort((a, b) => a - b);
@@ -1773,13 +1800,13 @@ export function catalogWarnings(episodes, totalHint, options = {}) {
   const order = [...SKIP_REASONS, ...[...reasons.keys()].filter((reason) => !SKIP_REASONS.includes(reason))];
   for (const reason of order) {
     const count = reasons.get(reason) ?? 0;
-    if (count > 0) warnings.push(skippedText(count, reason));
+    if (count > 0) warnings.push(skippedText(count, reason, source));
   }
   if (totalHint !== null && totalHint > 0 && numbers.length !== totalHint) {
-    warnings.push(`TikTok announces ${totalHint} episodes, ${numbers.length} listed`);
+    warnings.push(announcesText(totalHint, numbers.length, source));
   }
   const check = countCheck(numbers, totalHint, options.itemsReceived ?? null);
-  if (check.uncertain && totalHint !== null) warnings.push(uncertainText(totalHint, numbers.length, check.otherItems));
+  if (check.uncertain && totalHint !== null) warnings.push(uncertainText(totalHint, numbers.length, check.otherItems, source));
   const locked = episodes.filter(isLocked).length;
   if (locked === 1) warnings.push("1 episode looks locked");
   else if (locked > 1) warnings.push(`${locked} episodes look locked`);
@@ -1827,18 +1854,41 @@ function episodesText(count) {
 }
 
 /**
+ * How an uncertain list's texts start (5.1.0, `catalog.uncertain_lead`: whose list it is):
+ * {@link UNCERTAIN_TEXT} for TikTok's, `DramaBox's list may be incomplete` for a site's.
+ * @param {string} [source]
+ * @returns {string}
+ */
+export function uncertainLead(source = TIKTOK_NAME) {
+  return `${source}'s list may be incomplete`;
+}
+
+/**
+ * `TikTok announces 66 episodes, 65 listed` (5.1.0, `catalog.announces_text`: or the site whose list
+ * it is).
+ * @param {number} total
+ * @param {number} listed
+ * @param {string} [source]
+ * @returns {string}
+ */
+export function announcesText(total, listed, source = TIKTOK_NAME) {
+  return `${source} announces ${total} episodes, ${listed} listed`;
+}
+
+/**
  * The warning of an uncertain list (3.0.1, the review's L2; `catalog.uncertain_text`): `TikTok's
  * list may be incomplete: TikTok counts 66 episodes; 65 episodes and 1 other item (a trailer or a
  * highlight) were listed, so DramaFetch cannot tell whether an episode is missing — paste the drama
- * again later to check again`.
+ * again later to check again` (5.1.0: `source` names whose list it is).
  * @param {number} total
  * @param {number} listed
  * @param {number} other
+ * @param {string} [source]
  * @returns {string}
  */
-export function uncertainText(total, listed, other) {
+export function uncertainText(total, listed, other, source = TIKTOK_NAME) {
   return (
-    `${UNCERTAIN_TEXT}: TikTok counts ${episodesText(total)}; ${episodesText(listed)} and ${otherItemsText(other)} ` +
+    `${uncertainLead(source)}: ${source} counts ${episodesText(total)}; ${episodesText(listed)} and ${otherItemsText(other)} ` +
     "were listed, so DramaFetch cannot tell whether an episode is missing — paste the drama again later to check again"
   );
 }
@@ -1846,10 +1896,11 @@ export function uncertainText(total, listed, other) {
 /**
  * @param {number} count
  * @param {string} reason
+ * @param {string} [source]
  * @returns {string}
  */
-function skippedText(count, reason) {
-  return `TikTok listed ${count} ${count === 1 ? "item" : "items"} DramaFetch could not read (${reason})`;
+function skippedText(count, reason, source = TIKTOK_NAME) {
+  return `${source} listed ${count} ${count === 1 ? "item" : "items"} DramaFetch could not read (${reason})`;
 }
 
 /**
@@ -2143,9 +2194,34 @@ export function urlExpiry(url) {
  * @returns {string | null}
  */
 function splitQuery(raw) {
+  return urlSplit(raw)?.query ?? null;
+}
+
+/**
+ * @typedef {object} SplitUrl What `urllib.parse.urlsplit` makes of a URL (`SplitResult`).
+ * @property {string} scheme lower-cased, `""` without one
+ * @property {string} netloc
+ * @property {string} path
+ * @property {string} query
+ * @property {string} fragment
+ */
+
+/**
+ * `urllib.parse.urlsplit(url)` (Python 3.13): the C0 controls and spaces stripped on the left, tabs
+ * and line breaks removed, the scheme lower-cased, the netloc after `//`; null where it raises
+ * ValueError (brackets that do not pair, an invalid bracketed host, a netloc NFKC would change into
+ * one with `/?#@:`). 5.1.0: shared with `lib/sites` (`https_on`, `url_host`, the gate).
+ * @param {string} raw
+ * @returns {SplitUrl | null}
+ */
+export function urlSplit(raw) {
   let url = raw.replace(C0_CONTROL_OR_SPACE_RE, "").replace(/[\t\r\n]/g, "");
+  let scheme = "";
   const colon = url.indexOf(":");
-  if (colon > 0 && SCHEME_RE.test(url.slice(0, colon))) url = url.slice(colon + 1);
+  if (colon > 0 && SCHEME_RE.test(url.slice(0, colon))) {
+    scheme = url.slice(0, colon).toLowerCase();
+    url = url.slice(colon + 1);
+  }
   let netloc = "";
   if (url.startsWith("//")) {
     let delim = url.length;
@@ -2160,12 +2236,20 @@ function splitQuery(raw) {
     if (open !== close) return null; // "Invalid IPv6 URL"
     if (open && close && !bracketedNetlocOk(netloc)) return null;
   }
+  let fragment = "";
   const hash = url.indexOf("#");
-  if (hash >= 0) url = url.slice(0, hash);
+  if (hash >= 0) {
+    fragment = url.slice(hash + 1);
+    url = url.slice(0, hash);
+  }
+  let query = "";
   const question = url.indexOf("?");
-  const query = question >= 0 ? url.slice(question + 1) : "";
+  if (question >= 0) {
+    query = url.slice(question + 1);
+    url = url.slice(0, question);
+  }
   if (!netlocOk(netloc)) return null;
-  return query;
+  return { scheme, netloc, path: url, query, fragment };
 }
 
 /**

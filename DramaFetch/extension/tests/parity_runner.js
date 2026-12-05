@@ -7,7 +7,9 @@
  * pytest can compare every answer with the Python function's on the same input.
  *
  * `fn` is `<module>.<export>` of `src/lib/<module>.js` (`catalog.accessOf`, `catalog.listedSizes`,
- * `mp4.verifyVideo`; the module `discovery` is `src/app/discovery.js`), `$const` with
+ * `mp4.verifyVideo`; the modules `discovery`, `downloader` and `sitediscovery` are `src/app/`'s;
+ * 5.1.0: `sites/base`, `sites/dramabox`, `sites/netshort` and `sites/index` are `src/lib/sites/`'s
+ * — a call that takes a site gets it by its key through an adapter, `parity.site*`), `$const` with
  * `["<module>.<NAME>"]` (the exported value itself: `catalog.SHORT_HEADER_HINT_PREFIX`,
  * `messages.SHORT_SERVED_PREFIX`, `messages.SHORT_MARK`, `discovery.GAP_FILL_REQUESTS`),
  * or `parity.<adapter>` (below:
@@ -39,6 +41,8 @@ import {
 } from "../src/lib/state.js";
 import { afterResult, longRestDue, pauseBeforeAttempt, pauseBetweenJobs, pauseBetweenSeries } from "../src/lib/pacing.js";
 import { completeSkip, reportRows, reportToDict, seriesReport } from "../src/lib/report.js";
+import * as siteBase from "../src/lib/sites/base.js";
+import { SITES } from "../src/lib/sites/index.js";
 import { Downloader } from "../src/app/downloader.js";
 
 /** @typedef {{fn: string, args?: unknown[], omit?: string[]}} Call */
@@ -50,14 +54,14 @@ const modules = new Map();
  * `discovery.GAP_FILL_REQUESTS`, the pagination's warnings): nothing of them touches `chrome.*`
  * until one of its functions is called. Every other name is a module of `src/lib/`.
  */
-const APP_MODULES = new Set(["discovery"]);
+const APP_MODULES = new Set(["discovery", "downloader", "sitediscovery"]);
 
 /**
- * @param {string} name
+ * @param {string} name `<module>`, or `sites/<module>` (5.1.0)
  * @returns {Promise<Record<string, unknown>>}
  */
 async function moduleNamed(name) {
-  if (!/^[a-z][a-z0-9]*$/.test(name)) throw new Error(`bad module name ${JSON.stringify(name)}`);
+  if (!/^(?:sites\/)?[a-z][a-z0-9]*$/.test(name)) throw new Error(`bad module name ${JSON.stringify(name)}`);
   let loaded = modules.get(name);
   if (loaded === undefined) {
     const folder = APP_MODULES.has(name) ? "app" : "lib";
@@ -66,6 +70,33 @@ async function moduleNamed(name) {
   }
   return loaded;
 }
+
+/**
+ * The site of a key (`dramabox`, `netshort`), for the adapters.
+ * @param {unknown} key
+ * @returns {import("../src/lib/sites/base.js").Site}
+ */
+function siteOfKey(key) {
+  const site = Object.hasOwn(SITES, String(key)) ? SITES[/** @type {keyof typeof SITES} */ (String(key))] : undefined;
+  if (site === undefined) throw new Error(`no site ${JSON.stringify(key)}`);
+  return site;
+}
+
+/** The texts — and the redaction — of `sites/base.js` that take a site first (`parity.siteText`). */
+const SITE_TEXTS = new Set([
+  "noUsableUrlText",
+  "unavailableText",
+  "lockedInRecordText",
+  "mediaRateLimitedText",
+  "pageStatusText",
+  "coverHostText",
+  "rateLimitedText",
+  "refusedText",
+  "blockPageText",
+  "hostPermissions",
+  "redactText",
+  "redactData",
+]);
 
 /**
  * @param {string} text
@@ -294,6 +325,38 @@ const ADAPTERS = {
       /** @type {Parameters<typeof seriesReport>[2]} */ (options),
     );
     return reportToDict(report);
+  },
+  /** 5.1.0: `sites/base.checkMedia(SITES[key], episode, media, now)`. */
+  siteCheckMedia([key, episode, media, now]) {
+    return siteBase.checkMedia(
+      siteOfKey(key),
+      /** @type {import("../src/lib/catalog.js").Episode} */ (episode),
+      /** @type {import("../src/lib/sites/base.js").EpisodeMedia} */ (media),
+      Number(now),
+    );
+  },
+  /** 5.1.0: `sites/base.refusal(SITES[key], answer)`. */
+  siteRefusal([key, answer]) {
+    return siteBase.refusal(siteOfKey(key), /** @type {import("../src/lib/sites/base.js").PageAnswer} */ (answer));
+  },
+  /** 5.1.0: `sites/base.lockedMessage(SITES[key], episode, options)`. */
+  siteLockedMessage([key, episode, options]) {
+    return siteBase.lockedMessage(
+      siteOfKey(key),
+      /** @type {{lockHints: string[], guessedLock: boolean}} */ (episode),
+      /** @type {{includeLocked?: boolean}} */ (options ?? {}),
+    );
+  },
+  /** 5.1.0: one of {@link SITE_TEXTS} of `SITES[key]`, its other arguments after it. */
+  siteText([name, key, ...rest]) {
+    if (!SITE_TEXTS.has(String(name))) throw new Error(`no site text ${JSON.stringify(name)}`);
+    const fn = /** @type {(...args: unknown[]) => unknown} */ (/** @type {Record<string, unknown>} */ (siteBase)[String(name)]);
+    return fn(siteOfKey(key), ...rest);
+  },
+  /** 5.1.0: the constants of one site object, as `Site`'s fields (functions left out). */
+  siteFields([key]) {
+    const site = siteOfKey(key);
+    return Object.fromEntries(Object.entries(site).filter(([, value]) => typeof value !== "function"));
   },
   /** `Downloader.cacheSpent` (`BrowserDownloader._cache_spent`) at wall-clock second `now`. */
   cacheSpent([item, stale, now]) {

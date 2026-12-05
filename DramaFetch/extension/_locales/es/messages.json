@@ -4,7 +4,7 @@
     "description": "The extension's name."
   },
   "extDescription": {
-    "message": "Descarga series completas de microdramas de TikTok que tu propia cuenta puede ver, al ritmo de una persona.",
+    "message": "Descarga series completas de microdramas: las de TikTok que tu cuenta puede ver y los episodios gratis de DramaBox y NetShort.",
     "description": "The extension's description (at most 132 characters)."
   },
   "actionTitle": {
@@ -38,6 +38,25 @@
   "cooldownLeft": {
     "message": "Tiempo restante: $left$ — nada contacta a TikTok hasta entonces.",
     "description": "Cooldown countdown: the time left as 45 s or 29 min 07 s (DramaFetch 2.0.0: minutes and seconds).",
+    "placeholders": {
+      "left": {
+        "content": "$1"
+      }
+    }
+  },
+  "cooldownTitleSite": {
+    "message": "$site$ rechazó una solicitud.",
+    "description": "Cooldown banner title when DramaBox or NetShort refused (5.1.0): the site's name.",
+    "placeholders": {
+      "site": {
+        "content": "$1",
+        "example": "DramaBox"
+      }
+    }
+  },
+  "cooldownLeftSite": {
+    "message": "Tiempo restante: $left$ — nada contacta a ningún sitio hasta entonces.",
+    "description": "Cooldown countdown after a refusal by DramaBox or NetShort (5.1.0): one wait for every site, TikTok included.",
     "placeholders": {
       "left": {
         "content": "$1"
@@ -1087,50 +1106,65 @@
     }
   },
   "alertMissingMessage": {
-    "message": "$episodes$ no están en la lista de TikTok.",
-    "description": "Notification message (3.0.1): the episodes TikTok's list lacked (E61, E62) — at most ten, then alertMore; after alertRetryMessage when some did not download either.",
+    "message": "$episodes$ no están en la lista de $site$.",
+    "description": "Notification message (3.0.1): the episodes TikTok's list lacked (E61, E62) — at most ten, then alertMore; after alertRetryMessage when some did not download either. The site placeholder names whose list it is: TikTok, or (5.1.0) the drama's site — DramaBox, NetShort.",
     "placeholders": {
       "episodes": {
         "content": "$1"
+      },
+      "site": {
+        "content": "$2"
       }
     }
   },
   "alertMissingMessageOne": {
-    "message": "$episode$ no está en la lista de TikTok.",
-    "description": "The same, for one episode (E61).",
+    "message": "$episode$ no está en la lista de $site$.",
+    "description": "The same, for one episode (E61). The site placeholder names whose list it is: TikTok, or (5.1.0) the drama's site — DramaBox, NetShort.",
     "placeholders": {
       "episode": {
         "content": "$1"
+      },
+      "site": {
+        "content": "$2"
       }
     }
   },
   "alertGuessedMessage": {
-    "message": "$episodes$ no se pidieron: la lista de TikTok los hacía parecer bloqueados.",
-    "description": "Notification message (3.0.1): the free episodes DramaFetch did not ask TikTok for because its own rules guessed they were locked (a short header, no play address) — E03, E17, at most ten, then alertMore; Retry asks for them anyway.",
+    "message": "$episodes$ no se pidieron: la lista de $site$ los hacía parecer bloqueados.",
+    "description": "Notification message (3.0.1): the free episodes DramaFetch did not ask TikTok for because its own rules guessed they were locked (a short header, no play address) — E03, E17, at most ten, then alertMore; Retry asks for them anyway. The site placeholder names whose list it is: TikTok, or (5.1.0) the drama's site — DramaBox, NetShort.",
     "placeholders": {
       "episodes": {
         "content": "$1"
+      },
+      "site": {
+        "content": "$2"
       }
     }
   },
   "alertGuessedMessageOne": {
-    "message": "$episode$ no se pidió: la lista de TikTok lo hacía parecer bloqueado.",
-    "description": "The same, for one episode (E03), when the list gave no hint.",
+    "message": "$episode$ no se pidió: la lista de $site$ lo hacía parecer bloqueado.",
+    "description": "The same, for one episode (E03), when the list gave no hint. The site placeholder names whose list it is: TikTok, or (5.1.0) the drama's site — DramaBox, NetShort.",
     "placeholders": {
       "episode": {
         "content": "$1"
+      },
+      "site": {
+        "content": "$2"
       }
     }
   },
   "alertGuessedMessageOneHint": {
-    "message": "$episode$ no se pidió: la lista de TikTok lo hacía parecer bloqueado ($hint$).",
-    "description": "The same, for one episode (E03), with what the list said of it (plays 2 s of 3 s; no play address).",
+    "message": "$episode$ no se pidió: la lista de $site$ lo hacía parecer bloqueado ($hint$).",
+    "description": "The same, for one episode (E03), with what the list said of it (plays 2 s of 3 s; no play address). The site placeholder names whose list it is: TikTok, or (5.1.0) the drama's site — DramaBox, NetShort.",
     "placeholders": {
       "episode": {
         "content": "$1"
       },
       "hint": {
         "content": "$2"
+      },
+      "site": {
+        "content": "$3"
       }
     }
   },
@@ -1160,11 +1194,14 @@
     }
   },
   "alertListIncompleteTitle": {
-    "message": "⚠ $name$ — puede que la lista de TikTok esté incompleta",
-    "description": "Notification title (3.0.1): the drama has nothing to retry but TikTok's list itself is short — a number missing that the job did not take, or the list ended early while TikTok's count is unknown; its report line is the message.",
+    "message": "⚠ $name$ — puede que la lista de $site$ esté incompleta",
+    "description": "Notification title (3.0.1): the drama has nothing to retry but TikTok's list itself is short — a number missing that the job did not take, or the list ended early while TikTok's count is unknown; its report line is the message. The site placeholder names whose list it is: TikTok, or (5.1.0) the drama's site — DramaBox, NetShort.",
     "placeholders": {
       "name": {
         "content": "$1"
+      },
+      "site": {
+        "content": "$2"
       }
     }
   },
@@ -1276,7 +1313,7 @@
     }
   },
   "popupHint": {
-    "message": "Abre un microdrama de TikTok para descargar la serie completa, o pega enlaces en la pestaña de DramaFetch.",
+    "message": "Abre un microdrama de TikTok, DramaBox o NetShort para descargar la serie completa, o pega enlaces en la pestaña de DramaFetch.",
     "description": "Popup hint."
   },
   "popupFavoritesHint": {
@@ -1284,11 +1321,11 @@
     "description": "Popup hint on a TikTok profile page before its Favorites → Drama list was shown."
   },
   "legalNotice": {
-    "message": "DramaFetch is for personal, offline viewing of episodes that your own TikTok account can already watch. It does not unlock paid episodes and does not bypass DRM or access controls; locked episodes are listed and skipped. Downloading may breach TikTok's Terms of Service, and the videos belong to their creators and studios — you are responsible for how you use this tool.",
+    "message": "DramaFetch is for personal, offline viewing of episodes that your own TikTok, DramaBox or NetShort account — or, for their free episodes, any visitor — can already watch. It does not unlock paid episodes and does not bypass DRM or access controls; locked episodes are listed and skipped. Downloading may breach the Terms of Service of TikTok, DramaBox or NetShort, and the videos belong to their creators and studios — you are responsible for how you use this tool.",
     "description": "The README's legal notice, verbatim, in English (both locales)."
   },
   "legalNoticeSpanish": {
-    "message": "DramaFetch es para ver sin conexión, de forma personal, episodios que tu propia cuenta de TikTok ya puede ver. No desbloquea episodios de pago y no elude el DRM ni los controles de acceso; los episodios bloqueados se listan y se omiten. Descargar puede infringir las Condiciones del servicio de TikTok, y los videos pertenecen a sus creadores y estudios — eres responsable de cómo usas esta herramienta.",
+    "message": "DramaFetch es para ver sin conexión, de forma personal, episodios que tu propia cuenta de TikTok, DramaBox o NetShort — o, en el caso de sus episodios gratis, cualquier visitante — ya puede ver. No desbloquea episodios de pago y no elude el DRM ni los controles de acceso; los episodios bloqueados se listan y se omiten. Descargar puede infringir las Condiciones del servicio de TikTok, DramaBox o NetShort, y los videos pertenecen a sus creadores y estudios — eres responsable de cómo usas esta herramienta.",
     "description": "The legal notice in Spanish (both locales)."
   }
 }

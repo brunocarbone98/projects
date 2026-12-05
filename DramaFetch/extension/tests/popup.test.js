@@ -184,3 +184,38 @@ test("anywhere else: Open my library with a library kept, nothing without one; a
     series.restore();
   }
 });
+
+test("5.1.0: on a DramaBox or NetShort drama or episode page, Download this series hands the drama over by its link", async () => {
+  /** @type {[string, string, string][]} */
+  const pages = [
+    [
+      "https://www.dramabox.com/es/video/42000026799_The-Racer-I-Should-Hate/701576084_Episode-9?utm=x",
+      "dramabox:42000026799",
+      "https://www.dramabox.com/es/video/42000026799_The-Racer-I-Should-Hate/701576084_Episode-9",
+    ],
+    [
+      "https://netshort.com/episode/full-throttle-with-my-rival-2103011204422307841-ep-2",
+      "netshort:2103011204422307841",
+      "https://netshort.com/episode/full-throttle-with-my-rival-2103011204422307841-ep-2",
+    ],
+  ];
+  for (const [url, seriesId, link] of pages) {
+    const shown = await popup({ url, library: null });
+    try {
+      assert.equal(shown.elements.get("popup-download")?.hidden, false, url);
+      assert.match(String(shown.elements.get("popup-series")?.textContent), new RegExp(seriesId));
+      await shown.click("popup-download");
+      // the link, never the bare id: `<site>:<id>` names no page of the site, and a site's id is never pasted bare
+      assert.deepEqual(shown.sent, [{ type: "dramafetch:open", load: link }]);
+    } finally {
+      shown.restore();
+    }
+  }
+  // a site's page that names no drama offers no download
+  const home = await popup({ url: "https://www.dramabox.com/es/", library: null });
+  try {
+    assert.equal(home.elements.get("popup-download")?.hidden, true);
+  } finally {
+    home.restore();
+  }
+});

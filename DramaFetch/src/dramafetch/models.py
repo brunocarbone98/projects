@@ -8,6 +8,22 @@ from pathlib import Path
 from typing import Any, Protocol
 
 TIKTOK_BASE_URL = "https://www.tiktok.com"
+#: The site of a series whose id carries none (5.1.0): TikTok's ids are bare digits, as before.
+TIKTOK_SITE = "tiktok"
+#: TikTok's name in the texts that name whose list or whose refusal it is (5.1.0: a site's drama
+#: names its site there instead, ``dramafetch.sites``).
+TIKTOK_NAME = "TikTok"
+#: ``SeriesReport.stopped`` of a TikTok series refused before its resolve for a malformed cookies
+#: file. The file is TikTok's alone (5.1.0): that stop holds back a batch's TikTok dramas, never a
+#: DramaBox or NetShort drama, which reads no cookie (``engine.run_batch``, the web's queue).
+COOKIES_STOP = "malformed cookies file"
+#: What separates a site from its own id in a series id (5.1.0): ``dramabox:42000026799``, the
+#: state key the manifest, the web's cache and every batch use for a site's drama. A TikTok id
+#: never holds one, so TikTok's ids, folders and manifests are unchanged.
+SITE_KEY_SEPARATOR = ":"
+#: What stands for :data:`SITE_KEY_SEPARATOR` in a folder name (``[dramabox-42000026799]``): a
+#: colon is not allowed in a file name on Windows.
+FOLDER_TAG_SEPARATOR = "-"
 #: Default file name of an episode (without extension); see ``manifest.episode_stem`` for the
 #: placeholders: {series} {number} {n} {title} {id}.
 DEFAULT_NAME_FORMAT = "{series} - Episode {number}"
@@ -68,24 +84,76 @@ DRM_REMEMBERED_MESSAGE = (
     f"{DRM_MARK} (found by an earlier run): DramaFetch does not decrypt it; "
     "--include-locked tries again"
 )
+
+
+def not_listed_prefix(source: str = TIKTOK_NAME) -> str:
+    """What every row of an episode the list of ``source`` lacks starts with: ``not in TikTok's
+    list`` (:data:`NOT_LISTED_PREFIX`) — or, for a DramaBox or NetShort drama (5.1.0), ``not in
+    DramaBox's list``: whose list it is, never TikTok's for a site's drama."""
+    return f"not in {source}'s list"
+
+
+def not_listed_message(
+    source: str = TIKTOK_NAME, *, early_end: bool = False, again: bool = False
+) -> str:
+    """The message of the row of an episode the list of ``source`` lacks (``engine
+    .not_listed_results``): :data:`NOT_LISTED_AGAIN_MESSAGE` for ``again``, else
+    :data:`NOT_LISTED_EARLY_END_MESSAGE` for ``early_end``, else :data:`NOT_LISTED_MESSAGE` —
+    TikTok's; a site's drama names its site's list (5.1.0: ``not in DramaBox's list this
+    time``)."""
+    prefix = not_listed_prefix(source)
+    if again:
+        return f"{prefix} this time"
+    if early_end:
+        return f"{prefix}: it ended early"
+    return prefix
+
+
 #: Every row of an episode TikTok's list lacks starts with this (3.0.1, the owner's report of
 #: 2026-11-27: "que cuente y se dé cuenta si falta un episodio" — an episode missing from the list
 #: gets a row of its own, never silence): ``FAILED_UNAVAILABLE``, made without a request by
 #: ``engine.not_listed_results``, never recorded in the manifest, never counted in the failure
 #: streak. ``engine.series_report`` counts such a row as missing from TikTok's list (a gap), not as
-#: a failed download.
-NOT_LISTED_PREFIX = "not in TikTok's list"
+#: a failed download. A DramaBox or NetShort drama's row names its site's list instead (5.1.0,
+#: :func:`not_listed_prefix`); ``engine.is_not_listed`` knows every source's.
+NOT_LISTED_PREFIX = not_listed_prefix()
 #: The row of a number a whole series' listing lacks once its gap filling is over
 #: (``Series.missing_numbers``): a hole below the highest number listed, or a number up to TikTok's
 #: count — the Chrome extension's whole-series run, whose **Retry** lists the drama again.
-NOT_LISTED_MESSAGE = NOT_LISTED_PREFIX
+NOT_LISTED_MESSAGE = not_listed_message()
 #: The same row for a number past the highest one listed when the listing ended before TikTok said
 #: the list was over (``Series.early_end``).
-NOT_LISTED_EARLY_END_MESSAGE = f"{NOT_LISTED_PREFIX}: it ended early"
+NOT_LISTED_EARLY_END_MESSAGE = not_listed_message(early_end=True)
 #: The row of a number a SELECTION wanted that its fresh list does not hold (a **Retry** or an
 #: automatic retry in the extension; ``download --episodes`` for a number up to the series' last
 #: episode as far as anyone knows: ``engine.unlisted_requested``).
-NOT_LISTED_AGAIN_MESSAGE = f"{NOT_LISTED_PREFIX} this time"
+NOT_LISTED_AGAIN_MESSAGE = not_listed_message(again=True)
+
+
+def series_key(site: str, site_id: str) -> str:
+    """The series id of a drama of ``site`` whose own id is ``site_id`` (5.1.0): ``site_id`` itself
+    for TikTok (unchanged), ``<site>:<site_id>`` for another site — ``dramabox:42000026799``, so
+    that NetShort's 19-digit ids, which lie inside TikTok's range, never meet TikTok's."""
+    return site_id if site == TIKTOK_SITE else f"{site}{SITE_KEY_SEPARATOR}{site_id}"
+
+
+def site_of(series_id: str) -> str:
+    """The site of a series id: the part before :data:`SITE_KEY_SEPARATOR`, else TikTok's."""
+    site, separator, _ = series_id.partition(SITE_KEY_SEPARATOR)
+    return site if separator and site else TIKTOK_SITE
+
+
+def site_id_of(series_id: str) -> str:
+    """The site's own id of a series id (the book id, the short play id); TikTok's id unchanged."""
+    site, separator, own = series_id.partition(SITE_KEY_SEPARATOR)
+    return own if separator and site else series_id
+
+
+def folder_tag(series_id: str) -> str:
+    """What a series folder's name ends with in brackets (5.1.0): the series id, with its site
+    separator written as :data:`FOLDER_TAG_SEPARATOR` — ``dramabox-42000026799``; a TikTok id as
+    it is. ``manifest.series_dir`` names the folder with it, ``engine.find_series_dir`` finds it."""
+    return series_id.replace(SITE_KEY_SEPARATOR, FOLDER_TAG_SEPARATOR)
 
 
 @dataclass(frozen=True)
@@ -96,11 +164,27 @@ class SeriesRef:
     `dramaID` in its API), not a video id; the trailing number is the 1-based episode the viewer was
     looking at, kept as parsed: since 3.0.1 no listing reads it — every listing, the browser
     engine's in-session refresh included, opens episode 1 (spec §5) — and it picks no episode.
+
+    5.1.0: a drama of another site (``dramafetch.sites``) has a series id ``<site>:<own id>``
+    (:func:`series_key`), and the link's ``locale`` prefix and ``slug`` — the adapter builds its
+    pages from them; both ``""`` for TikTok's.
     """
 
     series_id: str
     episode_hint: int | None = None
     source_url: str = ""
+    locale: str = ""
+    slug: str = ""
+
+    @property
+    def site(self) -> str:
+        """``tiktok``, or the site of a drama of another site (:func:`site_of`)."""
+        return site_of(self.series_id)
+
+    @property
+    def site_id(self) -> str:
+        """The site's own id of the drama (:func:`site_id_of`)."""
+        return site_id_of(self.series_id)
 
 
 @dataclass(frozen=True)
@@ -157,6 +241,11 @@ class Episode:
     # (``engine.series_report``). Only ever set on a locked episode that is neither ``drm`` nor
     # ``paid`` (ValueError otherwise).
     guessed_lock: bool = False
+    # 5.1.0: the episode's own page on its site (``dramafetch.sites``: DramaBox's ``/video/…``,
+    # NetShort's ``/episode/…-ep-<n>``), built by the adapter from the listing; None for TikTok's,
+    # whose page is the video page :attr:`page_url` builds. A locked episode's page is listed here
+    # and never opened.
+    site_page_url: str | None = None
     raw: dict[str, Any] | None = field(default=None, repr=False, compare=False)
 
     def __post_init__(self) -> None:
@@ -193,8 +282,16 @@ class Episode:
         return self.access == "locked"
 
     @property
+    def site(self) -> str:
+        """The site of the episode's series (:func:`site_of` of :attr:`series_id`)."""
+        return site_of(self.series_id)
+
+    @property
     def page_url(self) -> str:
-        """The ordinary video page yt-dlp understands. TikTok ignores the username segment."""
+        """The ordinary video page yt-dlp understands — TikTok ignores the username segment —, or
+        (5.1.0) a site episode's own page (:attr:`site_page_url`)."""
+        if self.site_page_url is not None:
+            return self.site_page_url
         return f"{TIKTOK_BASE_URL}/@{self.author or '_'}/video/{self.item_id}"
 
 
@@ -202,6 +299,14 @@ def _derived_access(lock_hints: tuple[str, ...], drm: bool) -> str:
     """The access of an Episode built without one: any hint (or DRM) meant "locked" before the
     access model, so it still does; nothing at all means "free"."""
     return "locked" if lock_hints or drm else "free"
+
+
+def skips_locked(episode: Episode, include_locked: bool) -> bool:
+    """Whether ``episode`` is skipped as locked, without a request: a locked TikTok episode unless
+    ``include_locked`` (``--include-locked`` only asks TikTok, with the same session), and a locked
+    episode of any other site always (5.1.0: DramaFetch never asks DramaBox or NetShort for an
+    episode the site does not play to a visitor, ``--include-locked`` or not)."""
+    return episode.locked and (not include_locked or episode.site != TIKTOK_SITE)
 
 
 @dataclass(frozen=True)
@@ -306,6 +411,11 @@ class Series:
     def display_name(self) -> str:
         return self.name or f"series-{self.series_id}"
 
+    @property
+    def site(self) -> str:
+        """The site of the series (:func:`site_of` of :attr:`series_id`): ``tiktok`` or another."""
+        return site_of(self.series_id)
+
 
 @dataclass
 class DiscoveryOptions:
@@ -322,6 +432,10 @@ class DiscoveryOptions:
     page_delay_s: float = 0.8  # pause between pages (the web app itself paces like this)
     dump_dir: Path | None = None  # write every raw payload here for diagnostics
     strategy: str = "auto"  # auto | browser | static
+    # 5.1.0, tests only (like ``base_url``): a site's real origin -> the base its requests go to
+    # instead (``{"https://www.dramabox.com": "http://127.0.0.1:8001"}``). With a map in force,
+    # a request to an origin it does not name is refused before it leaves (``sites.net``).
+    site_base_urls: dict[str, str] = field(default_factory=dict)
 
 
 @dataclass
@@ -358,6 +472,12 @@ class DownloadOptions:
     browser_executable: Path | None = None  # browser engine: explicit Chromium binary
     browser_headful: bool = False
     base_url: str = TIKTOK_BASE_URL  # browser engine refreshes expired play URLs from here (tests)
+    # 5.1.0, the site engine (``downloader_site``): the pause before every page it reads — an
+    # episode's own page — is this times a random 1.0-2.0, the listing's pace
+    # (``DiscoveryOptions.page_delay_s``, which the CLI copies here); and, tests only, the same
+    # origin map as ``DiscoveryOptions.site_base_urls``.
+    page_delay_s: float = 0.8
+    site_base_urls: dict[str, str] = field(default_factory=dict)
     # File names: placeholders {series} {number} (zero-padded) {n} {title} {id}; see
     # ``manifest.episode_stem``. Validated by ``engine.validate_naming`` before anything is written.
     name_format: str = DEFAULT_NAME_FORMAT

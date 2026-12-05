@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import json
 import random
+import re
 import shutil
 import subprocess
 import time
@@ -32,7 +33,8 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from dramafetch import catalog, cli, cooldown, engine, manifest, models, urls
+from dramafetch import catalog, cli, cooldown, engine, manifest, models, sites, urls
+from dramafetch import downloader_site as site_downloader
 from dramafetch.catalog import Rendition
 from dramafetch.downloader import BLOCKED_MESSAGE, PAYLOAD_DRM_MESSAGE, locked_result
 from dramafetch.downloader_browser import RATE_LIMIT_MESSAGE as MEDIA_RATE_LIMIT_MESSAGE
@@ -47,6 +49,10 @@ from dramafetch.models import (
     Series,
     SeriesRef,
 )
+from dramafetch.sites import base as site_base
+from dramafetch.sites import dramabox as site_dramabox
+from dramafetch.sites import net as site_net
+from dramafetch.sites import netshort as site_netshort
 
 if TYPE_CHECKING:
     from conftest import Tools
@@ -269,6 +275,20 @@ def js_series(series: Series) -> dict[str, Any]:
         "earlyEnd": series.early_end,
         "missingNumbers": list(series.missing_numbers),
     }
+
+
+def js_series_ref(ref: SeriesRef) -> dict[str, Any]:
+    """A series reference as ``urls.parseInput`` gives it: a site's drama (5.1.0) also carries its
+    link's ``locale`` and ``slug``, which TikTok's references have no use for (absent in JS)."""
+    shape: dict[str, Any] = {
+        "kind": "series",
+        "seriesId": ref.series_id,
+        "episodeHint": ref.episode_hint,
+        "sourceUrl": ref.source_url,
+    }
+    if ref.site != models.TIKTOK_SITE:
+        shape.update(locale=ref.locale, slug=ref.slug)
+    return shape
 
 
 def js_result(result: DownloadResult) -> dict[str, Any]:
@@ -2467,12 +2487,7 @@ def python_ref(text: str) -> tuple[str, Any]:
     except UnsupportedUrlError as exc:
         return "error", str(exc)
     if isinstance(ref, SeriesRef):
-        return "ok", {
-            "kind": "series",
-            "seriesId": ref.series_id,
-            "episodeHint": ref.episode_hint,
-            "sourceUrl": ref.source_url,
-        }
+        return "ok", js_series_ref(ref)
     return "ok", {
         "kind": "video",
         "itemId": ref.item_id,
@@ -3059,6 +3074,12 @@ def test_not_listed_results_match() -> None:
     early = Series("S1", None, [report_episode(n, "free") for n in (1, 3, 4)])
     early.early_end = "pagination stopped at max_pages (60); the list may be incomplete"
     empty = Series("S1", "Name", [])
+    # 5.1.0: a DramaBox or NetShort drama's rows name that site's list, never TikTok's
+    box = Series("dramabox:42000026799", "Racer", [report_episode(n, "free") for n in (1, 3, 4)])
+    short = Series(
+        "netshort:2103011204422307841", None, [report_episode(n, "free") for n in (1, 3, 4)]
+    )
+    short.early_end = "the list ended before its count"
     cases: list[tuple[Series, list[int], bool]] = [
         (listed, [2, 5, 6], False),
         (early, [6, 2, 3, 2, 0, -1, engine.MAX_EPISODE_NUMBER + 1, 5], False),
@@ -3068,6 +3089,10 @@ def test_not_listed_results_match() -> None:
         (empty, [3], True),
         (listed, list(range(2, 800)), False),
         (early, [engine.MAX_EPISODE_NUMBER], False),
+        (box, [2, 5], False),
+        (box, [2, 5], True),
+        (short, [2, 6], False),
+        (short, [6], True),
     ]
     values = js_values(
         [
@@ -3086,6 +3111,21 @@ def test_not_listed_results_match() -> None:
         models.NOT_LISTED_EARLY_END_MESSAGE,
         models.NOT_LISTED_EARLY_END_MESSAGE,
     ]
+    assert [[row["message"] for row in value] for value in values[8:]] == [
+        ["not in DramaBox's list", "not in DramaBox's list"],
+        ["not in DramaBox's list this time", "not in DramaBox's list this time"],
+        ["not in NetShort's list", "not in NetShort's list: it ended early"],
+        ["not in NetShort's list this time"],
+    ]
+    # every source's row reads as a row of a number its list lacks, in both front ends
+    rows_of = [row for value in values for row in value]
+    flags = js_values([call("report.isNotListed", row) for row in rows_of])
+    assert flags == [True] * len(rows_of)
+    assert all(
+        engine.is_not_listed(r)
+        for series, numbers, again in cases
+        for r in engine.not_listed_results(series, numbers, again=again)
+    )
 
 
 def test_batch_status_not_started_and_dedupe_match() -> None:
@@ -3237,6 +3277,8 @@ def js_cooldown(value: cooldown.Cooldown) -> dict[str, Any]:
         "reason": value.reason,
         "source": value.source,
         "recordedAt": value.recorded_at,
+        # 5.1.0: the site that refused, None for TikTok's refusal
+        "site": value.site,
     }
 
 
@@ -4123,3 +4165,1854 @@ def test_the_python_text_helpers_match() -> None:
     expected += [python_int(text) for text in decimals]
     inputs = [*texts, *texts, *floats, *fixed, *fractions, *decimals]
     assert_same([(inp, py, js) for inp, py, js in zip(inputs, expected, values, strict=True)])
+
+
+# --------------------------------------------------------------------------- 5.1.0: the sites
+#
+# DramaBox and NetShort, free episodes only: the extension's `src/lib/sites/` against
+# `dramafetch.sites` over the same inputs — the links (the owner's and their variants), every
+# fixture page and generated pages of both sites, the episodes' own records, THE gate over the
+# crafted records and a generated corpus of candidates, the refusal rule, the flight data, the
+# small readers, the names, folders, texts and constants. A call that takes a site goes through
+# the runner's `parity.site*` adapters (a site is functions, so it is named by its key).
+
+SITE_FIXTURES = FIXTURES / "sites"
+SITE_CRAFTED: list[dict[str, Any]] = json.loads(
+    (SITE_FIXTURES / "crafted.json").read_text(encoding="utf-8")
+)
+SITE_MODULES: dict[str, Any] = {"dramabox": site_dramabox, "netshort": site_netshort}
+DB_SITE_LINK = "https://www.dramabox.com/es/drama/42000026799/The-Racer-I-Should-Hate"
+NS_SITE_LINK = "https://netshort.com/full-episodes/full-throttle-with-my-rival-2103011204422307841"
+NS_SITE_ID = "2103011204422307841"
+#: The drama page's addresses expire at this; the episode-1 voucher at 1797511800.
+DB_LIST_EXPIRES = 1796508000
+SITE_NOWS = (
+    DB_LIST_EXPIRES - 30 * 3600,
+    DB_LIST_EXPIRES - site_base.EXPIRY_MARGIN_S,
+    DB_LIST_EXPIRES - site_base.EXPIRY_MARGIN_S - 1,
+    DB_LIST_EXPIRES - 600,
+    DB_LIST_EXPIRES,
+    DB_LIST_EXPIRES + 1,
+    1797000000,
+    1797511800 - 60,
+)
+
+
+def site_page(name: str) -> str:
+    return (SITE_FIXTURES / name).read_text(encoding="utf-8")
+
+
+def js_site_episode(episode: Episode) -> dict[str, Any]:
+    """A site's episode as `lib/sites` builds it: with its own page and its raw entry."""
+    return {**js_episode(episode), "sitePageUrl": episode.site_page_url, "raw": episode.raw}
+
+
+def js_site_series(series: Series) -> dict[str, Any]:
+    listing = series.listing
+    return {
+        "seriesId": series.series_id,
+        "name": series.name,
+        "episodes": [js_site_episode(episode) for episode in series.episodes],
+        "totalHint": series.total_hint,
+        "warnings": list(series.warnings),
+        "skippedItems": [js_skipped(item) for item in series.skipped_items],
+        "itemsReceived": series.items_received,
+        "missingNumbers": list(series.missing_numbers),
+        "earlyEnd": series.early_end,
+        "listing": None
+        if listing is None
+        else {
+            "endpoint": listing.endpoint,
+            "pages": [
+                {
+                    "kind": page.kind,
+                    "cursorAsked": page.cursor_asked,
+                    "countAsked": page.count_asked,
+                    "listed": page.listed,
+                    "items": page.items,
+                    "numbers": list(page.numbers),
+                    "hasMore": page.has_more,
+                    "cursor": page.cursor,
+                }
+                for page in listing.pages
+            ],
+        },
+    }
+
+
+def js_answer(answer: site_base.PageAnswer) -> dict[str, Any]:
+    return {"status": answer.status, "url": answer.url, "text": answer.text}
+
+
+def js_media(media: site_base.EpisodeMedia) -> dict[str, Any]:
+    return {
+        "access": media.access,
+        "hints": list(media.hints),
+        "candidates": [
+            {
+                "url": candidate.url,
+                "expiresAt": candidate.expires_at,
+                "recordId": candidate.record_id,
+                "recordNumber": candidate.record_number,
+            }
+            for candidate in media.candidates
+        ],
+        "coverUrl": media.cover_url,
+        "durationS": media.duration_s,
+        "source": media.source,
+        "problem": media.problem,
+    }
+
+
+def js_check(check: site_base.MediaCheck) -> dict[str, Any]:
+    return {"urls": list(check.urls), "reason": check.reason, "refresh": check.refresh}
+
+
+def js_refusal(found: site_base.Refusal | None) -> dict[str, Any] | None:
+    return None if found is None else {"rateLimited": found.rate_limited, "message": found.message}
+
+
+def site_listing(key: str, ref: SeriesRef, text: str) -> tuple[str, Any]:
+    """``("ok", series)`` or ``("error", message)`` of a site's ``parse_listing``."""
+    module = SITE_MODULES[key]
+    answer = site_base.PageAnswer(200, module.listing_url(ref), text)
+    try:
+        return "ok", module.parse_listing(ref, answer)
+    except Exception as exc:  # DiscoveryError: compared by its message
+        return "error", str(exc)
+
+
+def site_ref(link: str) -> SeriesRef:
+    ref = sites.parse_site_url(link)
+    assert ref is not None, link
+    return ref
+
+
+SITE_INPUTS = (
+    DB_SITE_LINK,
+    "https://dramabox.com/drama/42000026799/The-Racer-I-Should-Hate/",
+    "www.dramabox.com/es/drama/42000026799",
+    "dramabox.com/drama/42000026799",
+    "https://www.dramabox.com/zhHans/drama/42000026799?utm=x#top",
+    "https://www.dramabox.com/es/video/42000026799_The-Racer-I-Should-Hate/701576084_Episode-9",
+    "https://www.dramabox.com/video/42000026799_The-Racer/701576084_Episode-0",
+    "https://www.dramabox.com/video/42000026799_The-Racer/701576084_episode-7",
+    "https://www.dramaboxdb.com/es/movie/42000026799/The-Racer-I-Should-Hate",
+    "https://www.dramaboxdb.com/movie/42000026799",
+    "https://www.dramaboxdb.com/es/ep/42000026799_the-racer/701576076_Episode-1",
+    "dramaboxdb.com/ep/42000026799_x/1_Episode-1234",
+    "dramaboxdb.com/ep/42000026799_x/1_Episode-12345",
+    "HTTPS://WWW.DRAMABOX.COM/ES/DRAMA/42000026799/X",
+    "http://www.dramabox.com/drama/42000026799/x",
+    "https://www.dramabox.com/drama/12345/x",
+    "https://www.dramabox.com/drama/123456789012345678901/x",
+    "https://www.dramabox.com/e/drama/42000026799",
+    "https://www.dramabox.com/esp/drama/42000026799",
+    "https://www.dramabox.com/es/drama/42000026799/a/b",
+    "https://www.dramabox.com/es/",
+    "https://www.dramabox.com/",
+    "https://www.dramabox.com/drama/The-Racer-I-Should-Hate",
+    "https://www.dramabox.com/es/drama/42000026799/x?next=https://netshort.com/episode/x-1",
+    "https://www.dramabox.com/es/drama/42000026799/x?next=https://www.tiktok.com/x",
+    "https://www.dramabox.com/es/drama/42000026799/x?ref=dramabox.com",
+    "https://www.dramabox.com/es/drama/42000026799/x?ref=dramaboxdb.com/movie/1",
+    "https://www.dramabox.com/es/drama/42000026799/x#DRAMABOX.COM/drama/1",
+    f"{DB_SITE_LINK} {NS_SITE_LINK}",
+    f"{DB_SITE_LINK},{NS_SITE_LINK}",
+    f"{DB_SITE_LINK}{NS_SITE_LINK}",
+    f"  <{DB_SITE_LINK}>  ",
+    f"{DB_SITE_LINK}\n",
+    f"{DB_SITE_LINK}\nfoo",
+    f"{DB_SITE_LINK}\u2028",
+    "https://www.dramabox.com.evil.example/drama/42000026799",
+    "https://evil.example/www.dramabox.com/drama/42000026799",
+    "https://www.dramabox.com:443/drama/42000026799",
+    "https://user@www.dramabox.com/drama/42000026799",
+    "https://www.dramabox.com/es/drama/\uff14\uff12000026799",
+    "https://www.dramabox.com/es/drama/42000026799/\u00e9t\u00e9",
+    "https://www.dramabox.com/\u0131t/drama/42000026799",
+    "https://www.dramabox.com/i\u0130/drama/42000026799",
+    "https://www.dramabox.com/\u212ao/drama/42000026799",
+    "http\u017f://www.dramabox.com/drama/42000026799",
+    "https://www.dramabox.co\u212a/drama/42000026799",
+    "https://WWW.DRAMABOXDB.COM/MOVIE/42000026799",
+    NS_SITE_LINK,
+    f"{NS_SITE_LINK}/page/2",
+    f"{NS_SITE_LINK}/page/12345",
+    f"https://netshort.com/episode/full-throttle-with-my-rival-{NS_SITE_ID}-ep-2",
+    f"https://netshort.com/episode/full-throttle-with-my-rival-{NS_SITE_ID}-ep-0",
+    "https://netshort.com/es/episode/a-fondo-con-mi-enemigo-2103011204468445186",
+    "web.netshort.com/es/episode/a-fondo-con-mi-enemigo-2103011204468445186-ep-3",
+    f"https://web.netshort.com/full-episodes/x-{NS_SITE_ID}",
+    f"https://www.netshort.com/full-episodes/full-throttle-with-my-rival-{NS_SITE_ID}",
+    "https://netshort.com/full-episodes/full-throttle-with-my-rival-210301120442230784",
+    "https://netshort.com/full-episodes/full-throttle-with-my-rival-21030112044223078412",
+    f"https://netshort.com/full-episodes/-{NS_SITE_ID}",
+    f"https://netshort.com/full-episodes/a-b-c-{NS_SITE_ID}-ep-5/page/3",
+    f"https://netshort.com/full-episodes/a-{NS_SITE_ID}-{NS_SITE_ID}",
+    f"https://netshort.com/esp/episode/x-{NS_SITE_ID}",
+    f"https://netshort.com/ES/episode/x-{NS_SITE_ID}",
+    f"HTTPS://NETSHORT.COM/EPISODE/X-{NS_SITE_ID}-EP-4",
+    "netshort.com/drama/romance",
+    "https://netshort.com/",
+    f"https://net\u017fhort.com/episode/x-{NS_SITE_ID}",
+    f"net\u017fhort.com/episode/x-{NS_SITE_ID}",
+    f"https://netshort.com/episode/x-{NS_SITE_ID}#https://www.tiktok.com/shortdrama/episode/{SERIES_ID}/1",
+    f"https://netshort.com/episode/x-{NS_SITE_ID}?a=1\u2028b",
+    f"https://netshort.com/episode/x-{NS_SITE_ID}?a=1\x85b",
+    f"https://netshort.com/episode/x-{NS_SITE_ID} trailing",
+    f"https://netshort.com/episode/\u00e9-{NS_SITE_ID}",
+    NS_SITE_ID,
+    "42000026799",
+    "https://www.reelshort.com/movie/the-heirs-secret-6a631d4b7f6e39aad1061157",
+    "https://www.goodshort.com/drama/31000636935",
+    "https://www.moboreels.com/episode/shaking-up-the-family-1234",
+    f"https://www.tiktok.com/shortdrama/episode/{SERIES_ID}/1",
+    "x" * 300,
+    # names that would make the page read another path of the site (`\`, escapes, dot segments)
+    "https://www.dramabox.com/drama/41000102010/..\\..\\server_api\\honey",
+    "https://www.dramabox.com/drama/41000102010/..\\..\\video\\41000102010_X\\901576099_Episode-50",
+    "https://www.dramabox.com/drama/41000102010/..",
+    "https://www.dramabox.com/drama/41000102010/.",
+    "https://www.dramabox.com/es/drama/41000102010/%2e%2e",
+    "https://www.dramabox.com/drama/41000102010/.%2E",
+    "https://www.dramabox.com/drama/41000102010/%2E%2e/",
+    "https://www.dramabox.com/drama/41000102010/..%2F..%2Fserver_api%2Fhoney",
+    "https://www.dramabox.com/drama/41000102010/..%5c..%5cserver_api%5choney",
+    "https://www.dramabox.com/video/41000102010_../701576084_Episode-9",
+    "https://www.dramabox.com/video/41000102010_.%2e/701576084_Episode-9",
+    "https://www.dramaboxdb.com/movie/41000102010/..\\x",
+    "https://www.dramaboxdb.com/ep/41000102010_%2e%2e/1_Episode-1",
+    f"https://netshort.com/episode/x\\..\\..\\full-episodes\\full-throttle-{NS_SITE_ID}",
+    f"https://netshort.com/episode/x%2F..%2F..%2Ffull-episodes%2Fx-{NS_SITE_ID}",
+    f"https://netshort.com/es/episode/%2e%2e%2ffull-episodes%2fx-{NS_SITE_ID}-ep-2",
+    f"https://netshort.com/episode/..-{NS_SITE_ID}",
+    # a name ending in a C0 control (or DEL): Chrome trims a C0 control from the end of an
+    # address, so `..\x01` would be `..` to it — the drama page of `…/41000102010/..\x01` `/drama/`
+    "https://www.dramabox.com/drama/41000102010/..\x01",
+    "https://www.dramabox.com/drama/41000102010/..\x00",
+    "https://www.dramabox.com/es/drama/41000102010/..\x1b",
+    "https://www.dramabox.com/es/drama/41000102010/..\x08",
+    "https://www.dramabox.com/drama/41000102010/.\x00",
+    "https://www.dramabox.com/drama/41000102010/..\x7f",
+    "https://www.dramabox.com/drama/41000102010/x\x01y",
+    "https://www.dramabox.com/video/41000102010_..\x01/901576099_Episode-50",
+    "https://www.dramabox.com/video/41000102010_.\x1b/901576099_Episode-50",
+    "https://www.dramaboxdb.com/movie/41000102010/..\x01",
+    f"https://netshort.com/episode/..\x01-{NS_SITE_ID}",
+    f"https://netshort.com/es/episode/x\x7f-{NS_SITE_ID}-ep-2",
+    # the sites' own names: any script, `$`, escapes of letters, dots inside a name
+    "https://www.dramabox.com/es/drama/42000036865/Prices-Fell-a-Millionfold-5000$-Made-Me-the-"
+    "Richest-Man",
+    "https://netshort.com/th/episode/เสนชย-2103011204543942658",
+    "https://netshort.com/ja/episode/%E5%AE%BF%E6%95%B5-2103011204481028098",
+    "https://www.dramabox.com/drama/42000026799/a..b",
+    "https://www.dramabox.com/drama/42000026799/.x",
+    "https://www.dramabox.com/drama/42000026799/x%20y",
+    "https://www.dramabox.com/drama/42000026799/x?next=..\\..\\server_api",
+    # a site's link glued to TikTok's, both ways: refused, never read as the first one alone
+    f"https://www.tiktok.com/shortdrama/episode/{SERIES_ID}/1?is_from_webapp=1{DB_SITE_LINK}",
+    f"https://www.tiktok.com/shortdrama/episode/{SERIES_ID}/1?x=1{NS_SITE_LINK}",
+    f"https://www.tiktok.com/shortdrama/{SERIES_ID}#top{NS_SITE_LINK}",
+    "https://www.tiktok.com/@u/video/7699400000000000001?x=1https://www.dramaboxdb.com/movie/1",
+    f"https://www.tiktok.com/shortdrama/{SERIES_ID}?x=1HTTPS://WEB.NETSHORT.COM/x-{NS_SITE_ID}",
+    f"{DB_SITE_LINK}?a=1https://www.tiktok.com/shortdrama/episode/{SERIES_ID}/1",
+    f"{NS_SITE_LINK}?x=https://www.tiktok.com/shortdrama/{SERIES_ID}",
+)
+
+
+def test_the_sites_links_are_read_the_same_way() -> None:
+    """``parse_input`` (the CLI, the web, the extension's box) over the owner's links and their
+    variants — every case and Unicode corner the patterns meet —, then the registry's own
+    functions and each site's ``listing_url`` for every drama a link names."""
+    calls = [call("urls.parseInput", text) for text in SITE_INPUTS]
+    calls += [call("sites/index.parseSiteUrl", text) for text in SITE_INPUTS]
+    calls += [call("sites/index.siteLinkProblem", text) for text in SITE_INPUTS]
+    calls += [call("sites/index.withScheme", text.strip()) for text in SITE_INPUTS]
+    results = run_js(calls)
+    count = len(SITE_INPUTS)
+    rows: list[tuple[Any, Any, Any]] = []
+    for index, text in enumerate(SITE_INPUTS):
+        rows.append((("parseInput", text), python_ref(text), js_outcome(results[index])))
+        ref = sites.parse_site_url(text)
+        rows.append(
+            (
+                ("parseSiteUrl", text),
+                ("ok", None if ref is None else js_series_ref(ref)),
+                js_outcome(results[count + index]),
+            )
+        )
+        rows.append(
+            (
+                ("siteLinkProblem", text),
+                ("ok", sites.site_link_problem(text)),
+                js_outcome(results[2 * count + index]),
+            )
+        )
+        rows.append(
+            (
+                ("withScheme", text),
+                ("ok", sites.with_scheme(text.strip())),
+                js_outcome(results[3 * count + index]),
+            )
+        )
+    assert_same(rows)
+    accepted = [ref for ref in map(sites.parse_site_url, SITE_INPUTS) if ref is not None]
+    assert len(accepted) >= 25
+    assert any(sites.site_link_problem(text) for text in SITE_INPUTS)
+    # a name holding a C0 control or DEL is no drama link (Chrome would trim `..\x01` to `..`)
+    controls = [text for text in SITE_INPUTS if re.search(r"[\x00-\x08\x0e-\x1b\x7f]", text)]
+    assert len(controls) >= 12 and not any(map(sites.parse_site_url, controls))
+    listing = [call(f"sites/{ref.site}.listingUrl", js_series_ref(ref)) for ref in accepted] + [
+        call("sites/netshort.episodePageUrl", js_series_ref(ref), number)
+        for ref in accepted
+        if ref.site == "netshort"
+        for number in (1, 2, 52)
+    ]
+    expected = [SITE_MODULES[ref.site].listing_url(ref) for ref in accepted] + [
+        site_netshort.episode_page_url(ref, number)
+        for ref in accepted
+        if ref.site == "netshort"
+        for number in (1, 2, 52)
+    ]
+    assert_same(
+        [
+            (index, py, js)
+            for index, (py, js) in enumerate(zip(expected, js_values(listing), strict=True))
+        ]
+    )
+    # every page address a link makes is plain: the one the site is asked for is the one built
+    assert all(site_base.plain_page_url(url) for url in expected)
+
+
+#: Paths, names and addresses for the plain-address rule: every spelling of a dot segment, the
+#: escapes of `.`, `/` and `\` in both cases, a `\` anywhere before the query, and what is plain.
+PLAIN_CORPUS = (
+    "",
+    "/",
+    "/drama/1/x",
+    "/drama/1/..",
+    "/drama/1/../x",
+    "/drama/1/.",
+    "/./drama",
+    "/drama/1/...",
+    "/drama/1/a..b",
+    "/drama/1/.x",
+    "/drama/1/%2e%2e",
+    "/drama/1/%2E%2E",
+    "/drama/1/.%2e",
+    "/drama/1/%2e.",
+    "/drama/1/%2e",
+    "/drama/1/%2ex",
+    "/drama/1/x%2Fy",
+    "/drama/1/x%2fy",
+    "/drama/1/x%5Cy",
+    "/drama/1/x%5cy",
+    "/drama/1/x%25y",
+    "/drama/1/x%252Ey",
+    "/drama/1/x\\y",
+    "/drama/1/5000$-Made",
+    "/th/episode/เสน-1",
+    "..",
+    ".",
+    "x/y",
+    "x%2",
+    "%",
+    "https://www.dramabox.com/drama/1/x",
+    "https://www.dramabox.com/drama/1/..",
+    "https://www.dramabox.com\\server_api\\honey",
+    "https://www.dramabox.com/drama/1/x?y=..\\..",
+    "https://www.dramabox.com/drama/1/x#..",
+    "https://www.dramabox.com/drama/1/%2e%2e?x",
+    "https://[::1/drama/1",
+    "https://netshort.com/es/episode/%E5%AE%BF-2103011204481028098-ep-2",
+    "https://netshort.com/episode/x\t\\-1",
+    # a C0 control, a space or DEL anywhere before the query: Chrome trims them from the end of an
+    # address (`..\x01` is `..` to it) and drops a tab or a newline anywhere
+    "/drama/1/..\x01",
+    "/drama/1/..\x1b",
+    "/drama/1/.\x00",
+    "/drama/1/..\x1f",
+    "/drama/1/.. ",
+    "/drama/1/..\x7f",
+    "/drama/1/x\x01y",
+    "/drama/1/x y",
+    "..\x01",
+    ".\x00",
+    "\x01",
+    " ",
+    "https://www.dramabox.com/drama/1/..\x01",
+    "https://www.dramabox.com/es/drama/1/..\x1b",
+    "https://www.dramabox.com/drama/1/.\x00",
+    "https://www.dramabox.com/drama/1/x\ty",
+    "https://www.dramabox.com/drama/1/x\ny",
+    "https://www.dramabox.com/drama/1/x\x7f",
+    "https://www.dramabox.com/drama/1/x?y=\x01",
+    "https://www.dramabox.com/drama/1/x#\x01",
+)
+
+
+def test_the_plain_address_rule_matches() -> None:
+    """``plain_path`` / ``plain_slug`` / ``plain_page_url`` / ``plain_link`` and the text of a
+    refused page address: the same answer in both front ends on every spelling."""
+    calls = [call("sites/base.plainPath", text) for text in PLAIN_CORPUS]
+    calls += [call("sites/base.plainSlug", text) for text in PLAIN_CORPUS]
+    calls += [call("sites/base.plainPageUrl", text) for text in PLAIN_CORPUS]
+    calls += [
+        call("sites/base.plainLink", text, slug) for text in PLAIN_CORPUS for slug in ("x", "..")
+    ]
+    calls += [call("sites/base.notPlainText", text) for text in PLAIN_CORPUS]
+    expected: list[Any] = [site_base.plain_path(text) for text in PLAIN_CORPUS]
+    expected += [site_base.plain_slug(text) for text in PLAIN_CORPUS]
+    expected += [site_base.plain_page_url(text) for text in PLAIN_CORPUS]
+    expected += [site_base.plain_link(text, slug) for text in PLAIN_CORPUS for slug in ("x", "..")]
+    expected += [site_base.not_plain_text(text) for text in PLAIN_CORPUS]
+    assert_same(
+        [
+            (index, py, js)
+            for index, (py, js) in enumerate(zip(expected, js_values(calls), strict=True))
+        ]
+    )
+    assert expected.count(True) > 20 and expected.count(False) > 20
+    # a C0 control, a space or DEL before the query is no plain path (Chrome trims or drops it)
+    heads = [
+        text for text in PLAIN_CORPUS if re.search(r"[\x00-\x20\x7f]", re.split("[?#]", text)[0])
+    ]
+    assert len(heads) >= 18
+    assert not any(site_base.plain_path(text) or site_base.plain_page_url(text) for text in heads)
+
+
+def site_fixture_pages() -> list[tuple[str, str, str]]:
+    """``(site, link, page)``: every fixture page of both sites with the owner's link, the stale
+    page of another book with its own link, and both whole lists DramaBox served rebuilt into its
+    drama page."""
+    pages: list[tuple[str, str, str]] = []
+    for path in sorted((SITE_FIXTURES / "dramabox").glob("*.html")):
+        pages.append(("dramabox", DB_SITE_LINK, path.read_text(encoding="utf-8")))
+    for path in sorted((SITE_FIXTURES / "netshort").glob("*.html")):
+        pages.append(("netshort", NS_SITE_LINK, path.read_text(encoding="utf-8")))
+    pages.append(
+        (
+            "dramabox",
+            "https://www.dramabox.com/es/drama/41000122697/Not-My-Plan-100-My-Husband-Material",
+            site_page("dramabox/dramabox_drama_page_stale_expired.html"),
+        )
+    )
+    for name in ("dramabox_drama_flags.json", "dramabox_long_drama_flags.json"):
+        flags = json.loads(site_page(f"dramabox/{name}"))
+        entries = [
+            {
+                "id": entry["id"],
+                "index": entry["index"],
+                "indexStr": entry["indexStr"],
+                "unlock": entry["unlock"],
+                **(
+                    {
+                        "mp4": f"https://hwvideoseo.dramaboxdb.com/x/{entry['id']}.mp4"
+                        f"?Expires={DB_LIST_EXPIRES}&Signature=REDACTED&Key-Pair-Id=REDACTED"
+                    }
+                    if entry["has_mp4"]
+                    else {}
+                ),
+                "duration": entry["duration"],
+            }
+            for entry in flags["entries"]
+        ]
+        pages.append(
+            (
+                "dramabox",
+                f"https://www.dramabox.com/drama/{flags['bookId']}",
+                dramabox_page_with(
+                    entries, book_id=flags["bookId"], chapter_count=flags["chapterCount"]
+                ),
+            )
+        )
+    return pages
+
+
+_NEXT_DATA_TEMPLATE_RE = re.compile(r'(<script id="__NEXT_DATA__"[^>]*>)(.*?)(</script>)', re.S)
+
+
+def dramabox_page_with(
+    entries: list[Any],
+    *,
+    book_id: Any = "42000026799",
+    chapter_count: Any = 48,
+    book_changes: dict[str, Any] | None = None,
+    props_changes: dict[str, Any] | None = None,
+    page: Any = "/drama/[bookId]/[bookNameEn]",
+) -> str:
+    """The owner's drama page with its ``chapterList`` (and, when asked, its book and page) put in
+    place, written as JSON."""
+    template = site_page("dramabox/dramabox_drama_page.html")
+    match = _NEXT_DATA_TEMPLATE_RE.search(template)
+    assert match is not None
+    data = json.loads(match.group(2))
+    data["page"] = page
+    props = data["props"]["pageProps"]
+    props["bookInfo"]["bookId"] = book_id
+    props["sourceBookId"] = book_id
+    props["bookInfo"]["chapterCount"] = chapter_count
+    props["bookInfo"].update(book_changes or {})
+    props.update(props_changes or {})
+    props["chapterList"] = entries
+    return template[: match.start(2)] + json.dumps(data) + template[match.end(2) :]
+
+
+def dramabox_entry_corpus(rng: random.Random, count: int) -> list[list[Any]]:
+    """Generated ``chapterList``s: every flag and address variant the access rule reads, ids and
+    indexes of every type, duplicates, covers with and without their resize suffix."""
+    host = "https://hwvideoseo.dramaboxdb.com"
+    unlocks = [True, True, True, False, None, "true", 1, 0, "missing"]
+    mp4s = [
+        f"{host}/a/{{id}}.mp4?Expires={DB_LIST_EXPIRES}&Signature=S&Key-Pair-Id=K",
+        f"{host}/a/{{id}}.mp4?Expires={DB_LIST_EXPIRES + 9 * 3600}&Signature=S",
+        f" {host}/a/{{id}}.mp4?Expires=1&Signature=S ",
+        f"{host}/a/{{id}}.mp4?Signature=S",
+        f"{host}/a/{{id}}.mp4?Expires=soon",
+        f"{host}:443/a/{{id}}.mp4?Expires={DB_LIST_EXPIRES}",
+        f"{host}:8443/a/{{id}}.mp4?Expires={DB_LIST_EXPIRES}",
+        f"https://u@hwvideoseo.dramaboxdb.com/a/{{id}}.mp4?Expires={DB_LIST_EXPIRES}",
+        f"http://hwvideoseo.dramaboxdb.com/a/{{id}}.mp4?Expires={DB_LIST_EXPIRES}",
+        f"https://thwztvideo.dramaboxdb.com/a/{{id}}.mp4?Expires={DB_LIST_EXPIRES}",
+        f"HTTPS://HWVIDEOSEO.DRAMABOXDB.COM/a/{{id}}.mp4?Expires={DB_LIST_EXPIRES}",
+        "",
+        "   ",
+        None,
+        7,
+        "missing",
+    ]
+    covers = [
+        "https://thwztvideo.dramaboxdb.com/c/{id}.mp4.jpg@w=100&h=135",
+        "https://thwztvideo.dramaboxdb.com/c/{id}.mp4.jpg",
+        "https://thwztvideo.dramaboxdb.com/c/{id}.mp4.jpg@w=100&h=135@w=1&h=2",
+        "https://p16.tiktokcdn.com/c/{id}.jpg",
+        " https://thwztchapter.dramaboxdb.com/c/{id}.jpg@w=1&h=1 ",
+        None,
+        "missing",
+    ]
+    lists: list[list[Any]] = []
+    for _ in range(count):
+        entries: list[Any] = []
+        for position in range(rng.randint(0, 9)):
+            chapter = 701576000 + rng.randint(0, 40)
+            entry: dict[str, Any] = {}
+            choice = rng.random()
+            if choice < 0.06:
+                entries.append(rng.choice([None, 3, "x", []]))
+                continue
+            entry["id"] = rng.choice(
+                [str(chapter), str(chapter), chapter, f"c-{chapter}", "a b", "", True, 1.5, None]
+            )
+            entry["index"] = rng.choice(
+                [position, position, rng.randint(0, 12), float(position), -1, "3", None, True]
+            )
+            if rng.random() < 0.7:
+                entry["indexStr"] = rng.choice(
+                    [f"{position + 1:03d}", "001", "abc", "", "0012", 5, "\uff11"]
+                )
+            unlock = rng.choice(unlocks)
+            if unlock != "missing":
+                entry["unlock"] = unlock
+            mp4 = rng.choice(mp4s)
+            if mp4 != "missing":
+                entry["mp4"] = mp4.replace("{id}", str(chapter)) if isinstance(mp4, str) else mp4
+            cover = rng.choice(covers)
+            if cover != "missing":
+                entry["cover"] = (
+                    cover.replace("{id}", str(chapter)) if isinstance(cover, str) else cover
+                )
+            entry["duration"] = rng.choice([149680, 3000, 0, 499, -5, "1000", 2.5, None, 10**13])
+            entries.append(entry)
+        lists.append(entries)
+    return lists
+
+
+def test_parse_listing_matches_on_every_fixture_page_of_both_sites() -> None:
+    pages = site_fixture_pages()
+    calls = []
+    expected = []
+    for key, link, text in pages:
+        ref = site_ref(link)
+        answer = site_base.PageAnswer(200, SITE_MODULES[key].listing_url(ref), text)
+        calls.append(call(f"sites/{key}.parseListing", js_series_ref(ref), js_answer(answer)))
+        kind, value = site_listing(key, ref, text)
+        expected.append((kind, js_site_series(value) if kind == "ok" else value))
+    results = run_js(calls)
+    assert_same(
+        [
+            ((key, link, index), py, js_outcome(result))
+            for index, ((key, link, _), py, result) in enumerate(
+                zip(pages, expected, results, strict=True)
+            )
+        ]
+    )
+    assert sum(1 for kind, _ in expected if kind == "ok") >= 15
+    assert sum(1 for kind, _ in expected if kind == "error") >= 6
+
+
+def test_parse_listing_parse_episode_and_the_gate_match_on_generated_dramabox_pages() -> None:
+    """Generated drama pages (every flag, address, id and index variant) through
+    ``parse_listing``; then every episode's media from its list entry, and the gate over it at
+    several moments around the addresses' expiry."""
+    rng = random.Random(FUZZ_SEED + 51)
+    ref = site_ref(DB_SITE_LINK)
+    lists = dramabox_entry_corpus(rng, 160)
+    variants = [
+        {},
+        {"book_changes": {"bookNameEn": "The Racer I Should Hate"}},
+        {"book_changes": {"bookNameEn": None, "bookName": "  "}},
+        {"book_changes": {"cover": "https://thwztchapter.dramaboxdb.com/b/1.jpg@w=360&h=640"}},
+        {"chapter_count": 0},
+        {"chapter_count": "48"},
+        {"props_changes": {"sourceBookId": 41000000001}},
+        {"book_id": 42000026799},
+        {"book_id": "42000026798"},
+        {"page": "/video/[bookId]/[chapterId]"},
+        {"page": None},
+    ]
+    texts = [dramabox_page_with(entries, **rng.choice(variants)) for entries in lists]
+    listings = [site_listing("dramabox", ref, text) for text in texts]
+    calls = [
+        call(
+            "sites/dramabox.parseListing",
+            js_series_ref(ref),
+            {"status": 200, "url": DB_SITE_LINK, "text": text},
+        )
+        for text in texts
+    ]
+    episodes = [episode for kind, series in listings if kind == "ok" for episode in series.episodes]
+    medias = [site_dramabox.parse_episode(episode, None) for episode in episodes]
+    calls += [
+        call("sites/dramabox.parseEpisode", js_site_episode(episode), None) for episode in episodes
+    ]
+    checks = [
+        (episode, media, now)
+        for episode, media in zip(episodes, medias, strict=True)
+        for now in SITE_NOWS[:5]
+    ]
+    calls += [
+        call("parity.siteCheckMedia", "dramabox", js_site_episode(e), js_media(m), now)
+        for e, m, now in checks
+    ]
+    results = run_js(calls)
+    rows: list[tuple[Any, Any, Any]] = []
+    for index, (kind, value) in enumerate(listings):
+        py = (kind, js_site_series(value) if kind == "ok" else value)
+        rows.append((("listing", index), py, js_outcome(results[index])))
+    offset = len(listings)
+    for index, media in enumerate(medias):
+        rows.append(
+            (("media", index), ("ok", js_media(media)), js_outcome(results[offset + index]))
+        )
+    offset += len(medias)
+    for index, (episode, media, now) in enumerate(checks):
+        expected = js_check(site_base.check_media(site_dramabox.SITE, episode, media, now))
+        rows.append((("check", index), ("ok", expected), js_outcome(results[offset + index])))
+    assert_same(rows)
+    assert sum(1 for kind, _ in listings if kind == "ok") >= 100
+    assert any(media.access == "free" for media in medias)
+    assert any(episode.guessed_lock for episode in episodes)
+    reasons = {result["value"]["reason"] for result in results[offset:]}
+    assert {
+        None,
+        site_base.GATE_LOCKED,
+        site_base.GATE_EXPIRED,
+        site_base.GATE_EXPIRES_SOON,
+        site_base.GATE_NO_EXPIRY,
+    } <= reasons
+
+
+def netshort_flight_page(
+    holder: dict[str, Any],
+    chunk_holder: dict[str, Any] | None,
+    jsonld: dict[str, Any] | None,
+    *,
+    split: int = 400,
+) -> str:
+    """A NetShort-like page: the holder, the chunk list and the JSON-LD as flight rows (the
+    JSON-LD a text row counted in UTF-8 bytes), cut into pushes every ``split`` characters."""
+    rows = [f"1:{json.dumps(holder)}\n"]
+    if chunk_holder is not None:
+        rows.append(f"2:{json.dumps(chunk_holder)}\n")
+    if jsonld is not None:
+        text = json.dumps(jsonld, ensure_ascii=False)
+        rows.append(f"3:T{len(text.encode('utf-8')):x},{text}")
+    stream = "".join(rows)
+    parts = [stream[start : start + split] for start in range(0, len(stream), split)]
+    pushes = "".join(
+        f"<script>self.__next_f.push({json.dumps([1, part])})</script>" for part in parts
+    )
+    return f"<!DOCTYPE html><html><body>{pushes}</body></html>"
+
+
+def netshort_page_corpus(rng: random.Random, count: int) -> list[tuple[str, int]]:
+    """Generated player pages of the owner's NetShort drama — the lock flags of both lists, the
+    record's, the JSON-LD's, a delisted drama, the counts, the page's own episode —, each with the
+    number of the episode whose page it is."""
+    mixed = [False, False, False, True, None, "false", 0, "missing"]
+    voucher = (
+        "https://cfcdn.netshort.com/fakevid{id}?a=0&auth_key={expiry}-S-0-H&mime_type=video_mp4"
+    )
+    pages: list[tuple[str, int]] = []
+    for _ in range(count):
+        # a third of the pages say free everywhere (every list, the record, the JSON-LD) but for
+        # the odd flag: the free path and its gate are met as often as the locks
+        flags = [False] if rng.random() < 0.35 else mixed
+        numbers = sorted(rng.sample(range(1, 9), rng.randint(1, 6)))
+        infos: list[Any] = []
+        for number in numbers:
+            info: dict[str, Any] = {
+                "episodeId": rng.choice([f"21058410069348925{number:02d}"] * 6 + [None, 7]),
+                "episodeNo": rng.choice([number] * 6 + [float(number), 0, "2", None]),
+                "episodeCover": rng.choice(
+                    [
+                        f"https://awscover.netshort.com/tos/c{number}~tplv-vod-noop.image",
+                        "https://evil.example/c.webp",
+                        None,
+                    ]
+                ),
+            }
+            lock = rng.choice(flags)
+            if lock != "missing":
+                info["isLock"] = lock
+            infos.append(info)
+        own = rng.choice(numbers)
+        record_number = rng.choice([own] * 5 + [numbers[0]])
+        record: dict[str, Any] = {
+            "episodeId": f"21058410069348925{record_number:02d}",
+            "episodeNo": record_number,
+            "duration": rng.choice(["234.382", "3.000", 154, "x", None]),
+            "episodeCover": rng.choice(
+                [f"https://awscover.netshort.com/tos/r{own}~tplv-vod-noop.image", None]
+            ),
+            "playVoucher": rng.choice(
+                [
+                    voucher.format(id=own, expiry=1797511800),
+                    voucher.format(id=own, expiry=DB_LIST_EXPIRES - 1),
+                    voucher.replace("cfcdn", "evil").format(id=own, expiry=1797511800),
+                    "  ",
+                    None,
+                ]
+            ),
+        }
+        lock = rng.choice(flags)
+        if lock != "missing":
+            record["isLock"] = lock
+        language = rng.choice(["en_US", "en_US", None, "es_ES"])
+        drama: dict[str, Any] = {
+            "shortPlayId": rng.choice([NS_SITE_ID, NS_SITE_ID, NS_SITE_ID, "2103011204468445186"]),
+            "shortPlayName": rng.choice(["Full Throttle with My Rival", " ", None]),
+            "language": language,
+            "languageDetail": rng.choice(
+                [{"en_US": {"value2": 52}}, {"en_US": {"value2": "52"}}, {}, None]
+            ),
+            "isDelisted": rng.choice([False] * 5 + [True, None]),
+            "videoEpisodeInfos": infos,
+            "shortPlayCover": "https://awscover.netshort.com/tos/drama~tplv-vod-noop.image",
+        }
+        holder: dict[str, Any] = {"shortPlayDetailVo": drama, "initialCurrentEpisodeInfo": record}
+        index = rng.choice([own] * 4 + [None, "missing", own + 1])
+        if index != "missing":
+            holder["initialPlayEpisodeIndex"] = index
+        chunk_holder = None
+        if rng.random() < 0.85:
+            chunk_holder = {
+                "shortPlayId": rng.choice([NS_SITE_ID, NS_SITE_ID, None]),
+                "episodeChunkList": [
+                    {
+                        "data": [
+                            {"episodeNo": number, "isLock": rng.choice([*flags[:5], False])}
+                            for number in numbers
+                            if rng.random() < 0.9
+                        ]
+                    }
+                ],
+            }
+        jsonld = None
+        if rng.random() < 0.8:
+            jsonld = {
+                "@context": "https://schema.org",
+                "@graph": [
+                    {"@type": "TVSeries", "numberOfEpisodes": rng.choice([52, 0, None])},
+                    {
+                        "@type": "TVEpisode",
+                        "episodeNumber": own,
+                        "isAccessibleForFree": rng.choice([True] * 4 + [False, None]),
+                        "name": "Épisode \u00e9t\u00e9 \U0001f600",
+                    },
+                ],
+            }
+        pages.append(
+            (
+                netshort_flight_page(
+                    holder, chunk_holder, jsonld, split=rng.choice([37, 400, 9999])
+                ),
+                own,
+            )
+        )
+    return pages
+
+
+def test_parse_listing_parse_episode_and_the_gate_match_on_generated_netshort_pages() -> None:
+    """Generated player pages through ``parse_listing``; each listed episode's media from the
+    listing (episode 1's record only) and from the page (its own record, the lock of every
+    list); the gate over both."""
+    rng = random.Random(FUZZ_SEED + 52)
+    ref = site_ref(NS_SITE_LINK)
+    pages = netshort_page_corpus(rng, 150)
+    listings = [site_listing("netshort", ref, text) for text, _ in pages]
+    calls = [
+        call(
+            "sites/netshort.parseListing",
+            js_series_ref(ref),
+            {"status": 200, "url": site_netshort.listing_url(ref), "text": text},
+        )
+        for text, _ in pages
+    ]
+    cases: list[tuple[Episode, site_base.PageAnswer | None]] = []
+    for (text, _), (kind, series) in zip(pages, listings, strict=True):
+        if kind != "ok":
+            continue
+        for episode in series.episodes:
+            cases.append((episode, None))
+            cases.append((episode, site_base.PageAnswer(200, "https://netshort.com/x", text)))
+    medias = [site_netshort.parse_episode(episode, answer) for episode, answer in cases]
+    calls += [
+        call(
+            "sites/netshort.parseEpisode",
+            js_site_episode(episode),
+            None if answer is None else js_answer(answer),
+        )
+        for episode, answer in cases
+    ]
+    calls += [
+        call("parity.siteCheckMedia", "netshort", js_site_episode(episode), js_media(media), now)
+        for (episode, _), media in zip(cases, medias, strict=True)
+        for now in (1797000000, 1797511800 - 600)
+    ]
+    results = run_js(calls)
+    rows: list[tuple[Any, Any, Any]] = []
+    for index, (kind, value) in enumerate(listings):
+        py = (kind, js_site_series(value) if kind == "ok" else value)
+        rows.append((("listing", index), py, js_outcome(results[index])))
+    offset = len(listings)
+    for index, media in enumerate(medias):
+        rows.append(
+            (("media", index), ("ok", js_media(media)), js_outcome(results[offset + index]))
+        )
+    offset += len(medias)
+    index = 0
+    for (episode, _), media in zip(cases, medias, strict=True):
+        for now in (1797000000, 1797511800 - 600):
+            expected = js_check(site_base.check_media(site_netshort.SITE, episode, media, now))
+            rows.append((("check", index), ("ok", expected), js_outcome(results[offset + index])))
+            index += 1
+    assert_same(rows)
+    assert sum(1 for kind, _ in listings if kind == "ok") >= 80
+    assert any(kind == "error" for kind, _ in listings)
+    assert any(media.access == "free" and media.candidates for media in medias)
+    assert any(media.problem for media in medias)
+    assert any(
+        episode.guessed_lock
+        for kind, series in listings
+        if kind == "ok"
+        for episode in series.episodes
+    )
+
+
+def test_the_episodes_own_records_and_the_gate_match_on_the_fixtures_and_the_crafted_records() -> (
+    None
+):
+    """Every episode of the owner's two dramas against every page of its site (its own page, a
+    neighbour's, a locked one, a stale one), and the crafted records of ``crafted.json``: the
+    media each page gives and the gate's answer at every moment of ``SITE_NOWS``."""
+    db_series = site_listing(
+        "dramabox", site_ref(DB_SITE_LINK), site_page("dramabox/dramabox_drama_page.html")
+    )[1]
+    ns_series = site_listing(
+        "netshort", site_ref(NS_SITE_LINK), site_page("netshort/episode_ep1.html")
+    )[1]
+    db_pages = [
+        None,
+        *(
+            site_base.PageAnswer(200, "x", site_page(f"dramabox/{name}"))
+            for name in (
+                "dramabox_episode_page.html",
+                "crafted_episode_page_expired.html",
+                "crafted_episode_page_locked.html",
+                "dramabox_drama_page.html",
+                "dramaboxdb_movie_page.html",
+            )
+        ),
+        site_base.PageAnswer(200, "x", "<html>nothing</html>"),
+    ]
+    ns_pages = [
+        None,
+        *(
+            site_base.PageAnswer(200, "x", site_page(f"netshort/{name}"))
+            for name in (
+                "episode_ep1.html",
+                "episode_ep2.html",
+                "crafted_record_locked.html",
+                "crafted_expired_voucher.html",
+                "crafted_foreign_voucher.html",
+                "crafted_neighbour_record.html",
+                "crafted_jsonld_not_free.html",
+                "crafted_delisted.html",
+                "full_episodes_page1.html",
+            )
+        ),
+    ]
+    cases: list[tuple[str, Episode, site_base.PageAnswer | None]] = [
+        ("dramabox", episode, answer) for episode in db_series.episodes for answer in db_pages
+    ] + [("netshort", episode, answer) for episode in ns_series.episodes for answer in ns_pages]
+    for item in SITE_CRAFTED:
+        if "locked" not in item["expect"] and "gate" not in item["expect"]:
+            continue
+        key = item["site"]
+        if "episode_page" in item["file"]:
+            continue  # among the DramaBox pages above
+        kind, series = site_listing(
+            key,
+            site_ref(DB_SITE_LINK if key == "dramabox" else NS_SITE_LINK),
+            site_page(item["file"]),
+        )
+        assert kind == "ok", item["file"]
+        cases += [(key, episode, None) for episode in series.episodes]
+    medias = [SITE_MODULES[key].parse_episode(episode, answer) for key, episode, answer in cases]
+    calls = [
+        call(
+            f"sites/{key}.parseEpisode",
+            js_site_episode(episode),
+            None if answer is None else js_answer(answer),
+        )
+        for key, episode, answer in cases
+    ]
+    calls += [
+        call("parity.siteCheckMedia", key, js_site_episode(episode), js_media(media), now)
+        for (key, episode, _), media in zip(cases, medias, strict=True)
+        for now in SITE_NOWS
+    ]
+    results = run_js(calls)
+    rows: list[tuple[Any, Any, Any]] = []
+    for index, media in enumerate(medias):
+        rows.append((("media", index), ("ok", js_media(media)), js_outcome(results[index])))
+    offset = len(medias)
+    index = 0
+    for (key, episode, _), media in zip(cases, medias, strict=True):
+        for now in SITE_NOWS:
+            site = SITE_MODULES[key].SITE
+            expected = js_check(site_base.check_media(site, episode, media, now))
+            rows.append(
+                (("check", key, index), ("ok", expected), js_outcome(results[offset + index]))
+            )
+            index += 1
+    assert_same(rows)
+    assert len(cases) >= 150
+
+
+def test_the_gate_matches_on_a_generated_corpus_of_candidates() -> None:
+    """THE gate over generated records: every scheme, host, port, user, record id, number,
+    expiry, source, access and problem the rule orders, several candidates per record."""
+    rng = random.Random(FUZZ_SEED + 53)
+    urls = [
+        "https://hwvideoseo.dramaboxdb.com/1/701576078.mp4?Expires=1&Signature=s",
+        "http://hwvideoseo.dramaboxdb.com/1/701576078.mp4",
+        "HTTPS://HWVIDEOSEO.DRAMABOXDB.COM/1/x.mp4",
+        "https://hwvideoseo.dramaboxdb.com:443/x.mp4",
+        "https://hwvideoseo.dramaboxdb.com:8443/x.mp4",
+        "https://hwvideoseo.dramaboxdb.com:x/x.mp4",
+        "https://user:pw@hwvideoseo.dramaboxdb.com/x.mp4",
+        "https://@hwvideoseo.dramaboxdb.com/x.mp4",
+        "https://hwvideoseo.dramaboxdb.com.evil.example/x.mp4",
+        "https://cfcdn.netshort.com/fakevid1?auth_key=1-a-0-b",
+        "https://[::1]/x.mp4",
+        "https://[::1/x.mp4",
+        "  https://hwvideoseo.dramaboxdb.com/x.mp4",
+        "ftp://hwvideoseo.dramaboxdb.com/x.mp4",
+        "hwvideoseo.dramaboxdb.com/x.mp4",
+        "",
+    ]
+    episode_free = Episode(3, "701576078", "Episode 3", "dramabox:42000026799", access="free")
+    episode_locked = Episode(
+        3,
+        "701576078",
+        "Episode 3",
+        "dramabox:42000026799",
+        access="locked",
+        lock_hints=("unlock=false",),
+    )
+    now = float(DB_LIST_EXPIRES - 7200)
+    cases: list[tuple[str, Episode, site_base.EpisodeMedia]] = []
+    for _ in range(1200):
+        candidates = tuple(
+            site_base.MediaCandidate(
+                url=rng.choice(urls),
+                expires_at=rng.choice(
+                    [
+                        None,
+                        int(now) - 1,
+                        int(now),
+                        int(now) + 1,
+                        int(now) + site_base.EXPIRY_MARGIN_S - 1,
+                        int(now) + site_base.EXPIRY_MARGIN_S,
+                        int(now) + 86400,
+                    ]
+                ),
+                record_id=rng.choice(["701576078", "701576078", "701576077", None]),
+                record_number=rng.choice([3, 3, 2, None]),
+            )
+            for _ in range(rng.randint(0, 3))
+        )
+        media = site_base.EpisodeMedia(
+            access=rng.choice(["free", "free", "free", "locked"]),
+            candidates=candidates,
+            source=rng.choice(
+                [site_base.SOURCE_LIST, site_base.SOURCE_RECORD, site_base.SOURCE_NONE]
+            ),
+            problem=rng.choice([None] * 9 + ["DramaBox's page for episode 3 is another one's"]),
+        )
+        key = rng.choice(["dramabox", "dramabox", "netshort"])
+        cases.append((key, rng.choice([episode_free, episode_free, episode_locked]), media))
+    calls = [
+        call("parity.siteCheckMedia", key, js_site_episode(episode), js_media(media), now)
+        for key, episode, media in cases
+    ]
+    values = js_values(calls)
+    rows = [
+        (
+            index,
+            js_check(site_base.check_media(SITE_MODULES[key].SITE, episode, media, now)),
+            value,
+        )
+        for index, ((key, episode, media), value) in enumerate(zip(cases, values, strict=True))
+    ]
+    assert_same(rows)
+    reasons = {value["reason"] for value in values}
+    assert {
+        None,
+        site_base.GATE_LOCKED,
+        site_base.GATE_NO_URL,
+        site_base.GATE_NOT_HTTPS,
+        site_base.GATE_FOREIGN_HOST,
+        site_base.GATE_NOT_OWN_RECORD,
+        site_base.GATE_NO_EXPIRY,
+        site_base.GATE_EXPIRED,
+        site_base.GATE_EXPIRES_SOON,
+    } <= reasons
+    assert any(value["refresh"] for value in values)
+
+
+def test_the_refusal_rule_matches_on_every_page_and_status() -> None:
+    texts = [path.read_text(encoding="utf-8") for path in sorted(SITE_FIXTURES.glob("*/*.html"))]
+    texts += [
+        "",
+        "<html>AwsWafIntegration captcha</html>",
+        "<title>Just a moment...</title>",
+        "<html>Attention Required! | Cloudflare</html>",
+        "<p>verify you are human</p>",
+        "<p>ACCESS DENIED</p>",
+        "<script src='/cdn-cgi/challenge-platform/scripts/jsd/main.js'></script>",
+        "__NEXT_DATA__ request blocked",
+        "shortPlayDetailVo _cf_chl_opt",
+        "<p>K\u0130ptcha \u212aaptcha</p>",
+    ]
+    cases = [
+        (key, status, text)
+        for key in ("dramabox", "netshort")
+        for status in (200, 301, 403, 404, 429, 500, 503)
+        for text in texts
+    ]
+    calls = [
+        call("parity.siteRefusal", key, {"status": status, "url": "https://x/", "text": text})
+        for key, status, text in cases
+    ]
+    values = js_values(calls)
+    rows = [
+        (
+            (key, status, index),
+            js_refusal(
+                site_base.refusal(
+                    SITE_MODULES[key].SITE, site_base.PageAnswer(status, "https://x/", text)
+                )
+            ),
+            value,
+        )
+        for index, ((key, status, text), value) in enumerate(zip(cases, values, strict=True))
+    ]
+    assert_same(rows)
+    assert any(value is None for value in values)
+    assert any(value and value["rateLimited"] for value in values)
+    assert any(value and not value["rateLimited"] for value in values)
+
+
+def test_the_flight_data_matches_on_every_netshort_page_and_on_cut_streams() -> None:
+    texts = [
+        path.read_text(encoding="utf-8") for path in sorted((SITE_FIXTURES / "netshort").glob("*"))
+    ]
+    texts += [text for text, _ in netshort_page_corpus(random.Random(FUZZ_SEED + 54), 30)]
+    payload = "é\U0001f600x"
+    for length in range(0, 9):
+        stream = f'0:["a"]\n1:T{length:x},{payload}2:{{"k":1}}\n3:{{bad json\n4:[1]'
+        texts.append(
+            "".join(
+                f"<script>self.__next_f.push({json.dumps([1, part])})</script>"
+                for part in (stream[:5], stream[5:12], stream[12:])
+            )
+        )
+    texts += [
+        "<script>self.__next_f.push([1, alert(1)])</script>",
+        '<script>self.__next_f.push([true,"0:[1]\\n"])</script>',
+        '<script>self.__next_f.push([2,"0:[1]\\n"])</script>',
+        '<script>self.__next_f.push([1,"0:[1]\\n"]) \u2028</script>',
+        '<script >self.__next_f.push([1,"zz:[1]\\n0:[2]"])</script>',
+        '<script type="application/ld+json">{"@context":1,"@type":"TVSeries"}</script>',
+        '<scripté type="application/ld+json">{"@context":1}</script>',
+    ]
+    functions = ("flightStream", "flightRows", "jsonRows", "jsonldNodes", "joinedPage", "pageData")
+    calls = [call(f"sites/netshort.{name}", text) for text in texts for name in functions]
+    values = js_values(calls)
+    rows = []
+    for index, text in enumerate(texts):
+        expected = [
+            site_netshort.flight_stream(text),
+            [list(row) for row in site_netshort.flight_rows(text)],
+            site_netshort.json_rows(text),
+            site_netshort.jsonld_nodes(text),
+            site_netshort.joined_page(text),
+            site_netshort.page_data(text),
+        ]
+        got = values[index * len(functions) : (index + 1) * len(functions)]
+        rows.append((index, expected, got))
+    assert_same(rows)
+    dramabox_texts = [
+        path.read_text(encoding="utf-8")
+        for path in sorted((SITE_FIXTURES / "dramabox").glob("*.html"))
+    ] + [
+        '<script id="__NEXT_DATA__">[1]</script>',
+        "<script id='__NEXT_DATA__' >{\"a\":1}</script>",
+    ]
+    assert_same(
+        [
+            (index, site_dramabox.page_data(text), value)
+            for index, (text, value) in enumerate(
+                zip(
+                    dramabox_texts,
+                    js_values([call("sites/dramabox.pageData", text) for text in dramabox_texts]),
+                    strict=True,
+                )
+            )
+        ]
+    )
+
+
+#: Page texts for the redaction: Cloudflare's per-request values, token-like keys in every case
+#: and Unicode corner Python's ``re.IGNORECASE`` meets, addresses written raw, JSON-escaped and
+#: HTML-escaped, Python's whitespace ending a query, an escaped quote ending one.
+REDACT_TEXTS = (
+    "window.__CF$cv$params={r:'8f1a2b3c',t:'MTczMzM=',u:'x',ut:'y',x:'kept'};",
+    '<script src="/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=8f1a2b3c&x=1"></script>',
+    '<script src="https://static.cloudflareinsights.com/beacon.min.js/vcd15cbe7772f" '
+    'integrity="sha512-ZpsOmlRQV6y907TI0dKBHq9Md29nnaEIPlkf84rnaERnq6zvWvPUqr2ft8M1aS28oN72PdrCzSjY'
+    '" data-cf-beacon=\'{"token": "abc123"}\'></script>',
+    '{"token":"abc","Session_Id":"s","CSRF":"c","secretKey":"k","password":"p","pass":"kept"}',
+    "csrf_token = 'x'; SESSIONID: \"y\"; xtoken: 'kept'; $token: 'kept'; a.token: 'z'",
+    '"\u017fession":"long s","to\u212aen":"kelvin","\u0130token\u0131":"dotted","sess\u0131on":"i"',
+    "https://hwvideoseo.dramaboxdb.com/1/2.mp4?Expires=1796508000&Signature=S3CR3T&Key-Pair-Id=K3Y",
+    "https://hwvideoseo.dramaboxdb.com/1/2.mp4?Expires=1796508000\\u0026Signature=S3CR3T"
+    '\\u0026Key-Pair-Id=K3Y\\"next',
+    "https://hwvideoseo.dramaboxdb.com/1/2.mp4?Expires=1796508000&amp;Signature=S3CR3T&amp;x",
+    "https:\\/\\/cfcdn.netshort.com?a=0&auth_key=1797511800-S3CR3T-0-H4SH&br=947&eid=E1D",
+    "https://cfcdn.netshort.com/o?a=0&auth_key=1797511800-S3CR3T-0-H4SH&br=947&eid=E1D&mime_type=v",
+    "https://cfcdn.netshort.com/o?auth_key=\uff11\uff17-S3CR3T&auth_key=-x&auth_key=17",
+    "https://awscover.netshort.com/c.webp?x=1 https://h/p?a=1\u2028b=2 https://h/p?a=1\x85b=2",
+    "https://h/p?a=1&b=&c&=d&&e=2#frag http://h/q?z=9<b>x</b> HTTPS://H/P?A=1 https://?a=1",
+    "https://H/p?a=1\"b=2 https://h/p?a=1'b https://h/p?a=1\\'b=2 https://h/p?a=1\\x=2",
+    "",
+    # a signed address as a page writes it (escaped slashes, any case): the redaction fails closed
+    '{"u":"https:\\/\\/hwvideoseo.dramaboxdb.com\\/67\\/x.mp4?Expires=1797511800'
+    '\\u0026Signature=S3CR3T\\u0026Key-Pair-Id=K3Y"}',
+    '<a href="HTTPS://hwvideoseo.dramaboxdb.com/67/x.mp4?Expires=1796508000&Signature=S3CR3T">',
+    '<video src="//hwvideoseo.dramaboxdb.com/67/x.mp4?Expires=1796508000&amp;Signature=S3CR3T">',
+    '<img src="/_next/image?url=https%3A%2F%2Fhwvideoseo.dramaboxdb.com%2Fx.mp4%3FExpires%3D1%26'
+    'Signature%3DS3CR3T%26key-pair-id%3dK3Y%23f&w=64">',
+    "Expires=1&signature=S3CR3T&KEY-PAIR-ID=K3Y&Policy=S3CR3T&sig=S3CR3T&X-Amz-Signature=S3CR3T",
+    "?a=0&auth_key=1797511800-S3CR3T-0-H4SH&eid=E1D&l=S3CR3T&rc=S3CR3T&br=947&lr=1&src=kept",
+    "Signature=S3CR3T #\u017fig=S3CR3T &auth_\u212aey=1797511800-S3CR3T &TO\u212aEN=S3CR3T &l=",
+    '&Signature=S3CR3T\\/S3CR3T\\u0026x=1 &eid=E1D\\"next &rc=%2BS3CR3T%2F',
+    "xhttps://hwvideoseo.dramaboxdb.com/1.mp4?Expires=1&Signature=S3CR3T "
+    + "a" * 40
+    + "https://hwvideoseo.dramaboxdb.com/1.mp4?Expires=2&q=S3CR3T",
+    "//cfcdn.netshort.com/o?a=0&auth_key=1797511800-S3CR3T&new=S3CR3T // TODO: why? x=1",
+    # a separator in each spelling the redaction lists — `;`, an HTML entity, JSON's and
+    # JavaScript's escapes, percent-encoded once or twice — and `=` the same ways: no signed value
+    # after it is kept
+    '<a href="https://hwvideoseo.dramaboxdb.com/67/x.mp4?Expires=1797511800;Signature=S3CR3T;'
+    'Key-Pair-Id=K3Y">',
+    '"https://hwvideoseo.dramaboxdb.com/67/x.mp4\\u003fSignature=S3CR3T\\u0026Key-Pair-Id=K3Y'
+    '\\u0026Expires=1797511800"',
+    "see https://hwvideoseo.dramaboxdb.com/67/x.mp4?Expires=1797511800&#38;Signature=S3CR3T"
+    "&#x26;Key-Pair-Id=K3Y",
+    "x.mp4\\x3fSignature=S3CR3T\\x26Key-Pair-Id=K3Y x%3BSignature%3DS3CR3T "
+    "x%2526Key-Pair-Id%253DK3Y",
+    "x?Signature\\u003dS3CR3T&Key-Pair-Id&#61;K3Y&Policy&#x3D;S3CR3T&sig\\x3dS3CR3T",
+    ";l=S3CR3T;rc=S3CR3T &#59;eid=E1D",
+)
+
+
+def _nested_dicts(depth: int, inner: Any) -> Any:
+    """``inner`` inside ``depth`` objects, each one key deep: ``{"k0": {"k1": … inner}}``."""
+    for level in reversed(range(depth)):
+        inner = {f"k{level}": inner}
+    return inner
+
+
+def _nested_lists(depth: int, inner: Any) -> Any:
+    """``inner`` inside ``depth`` lists: ``[[… inner]]``."""
+    for _ in range(depth):
+        inner = [inner]
+    return inner
+
+
+#: JSON values for the redaction: token-like keys (``^sid\b`` included) in every case and Unicode
+#: corner, nesting past both depth limits, addresses of every kind, JSON-LD text rows.
+REDACT_VALUES: tuple[Any, ...] = (
+    {
+        "Token": "a",
+        "csrfToken": "b",
+        "x_session_id": "c",
+        "SID": "d",
+        "sid": "e",
+        "sid_x": "f",
+        "sid-x": "g",
+        "side": "kept",
+        "sid\u00e9": "kept",
+        "\u017fid": "h",
+        "s\u0131d": "i",
+        "S\u0130D": "j",
+        "to\u212aen": "k",
+        "password": 1,
+        "secretKey": [1],
+        "Cookie": {"a": 1},
+        "kept": {"cookies": {"a": 1}, "list": [{"sessionid": "x"}, "y"]},
+    },
+    {
+        "mp4": "https://hwvideoseo.dramaboxdb.com/1/2.mp4?Expires=1796508000&Signature=S3CR3T"
+        "&Key-Pair-Id=K3Y",
+        "freeSource": "https://hwvideoseo.dramaboxdb.com/p.mp4?Expires=1&Signature=S3CR3T#t",
+        "m3u8Url": "https://www.dramaboxdb.com/x.m3u8?sign=S3CR3T&t=1",
+        "cover": "https://thwztvideo.dramaboxdb.com/1/2.mp4.jpg@w=100&h=135",
+        "playVoucher": "https://cfcdn.netshort.com/o?a=0&auth_key=1797511800-S3CR3T-0-H&eid=E",
+        "subtitleList": [{"url": "https://cfcdn.netshort.com/s.vtt?auth_key=1797511800-S3CR3T"}],
+        "plain": ["https://h/p", "HTTPS://h/p?a=1", " https://h/p?a=1", "http://h/p?", "x?y"],
+        "jsonld": 'T{"@context":"x","token":"S3CR3T","url":"https://cfcdn.netshort.com/o?'
+        'auth_key=17-S3CR3T"}',
+        "numbers": [0, 1.5, -2, True, False, None],
+    },
+    _nested_dicts(14, {"token": "S3CR3T"}),
+    _nested_lists(72, "https://h/p?sig=S3CR3T"),
+    "https://cfcdn.netshort.com/o?auth_key=1797511800-S3CR3T",
+    "T{}",
+    None,
+    7,
+    # a signed address in the spellings below (the scheme in any case or none, padded, another
+    # scheme or host) or with no address at all: the redaction fails closed
+    [
+        "HTTPS://hwvideoseo.dramaboxdb.com/1.mp4?Expires=1796508000&Signature=S3CR3T",
+        " https://hwvideoseo.dramaboxdb.com/1.mp4?Expires=1796508000&Key-Pair-Id=K3Y ",
+        "\u2028https://cfcdn.netshort.com/o?a=0&auth_key=1797511800-S3CR3T&eid=E1D\x85",
+        "//hwvideoseo.dramaboxdb.com/1.mp4?Expires=1796508000&Signature=S3CR3T",
+        "Https://h/p?a=S3CR3T",
+        "x://h/p?a=S3CR3T",
+        "Expires=1&Signature=S3CR3T&Key-Pair-Id=K3Y",
+        "see https://hwvideoseo.dramaboxdb.com/1.mp4?Expires=1&Signature=S3CR3T&Key-Pair-Id=K3Y",
+        "auth_key=1797511800-S3CR3T-0-H4SH",
+        "no separator before it: \u017fignature=kept",
+        "a?b=c",
+        # a public value kept whole by the media rule, a signed key written inside it
+        "https://hwvideoseo.dramaboxdb.com/67/x.mp4?Expires=1797511800;Signature=S3CR3T",
+        "https://hwvideoseo.dramaboxdb.com/67/x.mp4?Expires=1797511800%26Signature%3DS3CR3T",
+        "see https://hwvideoseo.dramaboxdb.com/67/x.mp4?Expires=1797511800&#38;Signature=S3CR3T",
+        "https://cfcdn.netshort.com/o?a=0&br=947;eid=E1D",
+        "https://h/p?a=1;Signature=S3CR3T",
+        # an address off the video host, a signed key inside its query with no plain `=`
+        "https://h/p?x%26Signature%3DS3CR3T",
+        "https://h/p?Expires%3D1%26Signature%3DS3CR3T",
+    ],
+)
+
+
+def test_what_a_dump_and_a_report_keep_of_a_sites_data_is_redacted_the_same_way() -> None:
+    """``redact_text``, ``redact_payload`` and ``redact_data`` (``sites/discovery.py``,
+    ``discovery/static.py``) — what ``--dump-raw`` writes and the extension's "did not download"
+    report keeps of a site's list entries (``sites/base.redactText``, ``redactPayload``,
+    ``redactData``) — over every fixture page as a dump writes it (NetShort's pushes joined), the
+    data every page carries, every listed episode's entry, and the crafted texts and values; then
+    no secret of the crafted ones is left in either."""
+    from dramafetch.discovery.static import redact_payload
+    from dramafetch.sites.discovery import redact_data, redact_text
+
+    calls: list[dict[str, Any]] = []
+    expected: list[Any] = []
+    labels: list[Any] = []
+
+    def add(label: Any, js: dict[str, Any], py: Any) -> None:
+        labels.append(label)
+        calls.append(js)
+        expected.append(py)
+
+    for index, (key, link, text) in enumerate(site_fixture_pages()):
+        site = SITE_MODULES[key].SITE
+        dumped = site.dump_text(text)
+        add(
+            (index, "text"),
+            call("parity.siteText", "redactText", key, dumped),
+            redact_text(site, dumped),
+        )
+        data = site.page_data(text)
+        add(
+            (index, "data"),
+            call("parity.siteText", "redactData", key, data),
+            redact_data(site, data),
+        )
+        kind, series = site_listing(key, site_ref(link), text)
+        for episode in series.episodes if kind == "ok" else []:
+            add(
+                (index, episode.number),
+                call("parity.siteText", "redactData", key, episode.raw),
+                redact_data(site, episode.raw),
+            )
+    for key in SITE_MODULES:
+        site = SITE_MODULES[key].SITE
+        for index, text in enumerate(REDACT_TEXTS):
+            add(
+                (key, "text", index),
+                call("parity.siteText", "redactText", key, text),
+                redact_text(site, text),
+            )
+        for index, value in enumerate(REDACT_VALUES):
+            add(
+                (key, "data", index),
+                call("parity.siteText", "redactData", key, value),
+                redact_data(site, value),
+            )
+    redacted = len(calls)  # the crafted texts and values end here: no secret is left in them
+    for index, value in enumerate(REDACT_VALUES):
+        add(("payload", index), call("sites/base.redactPayload", value), redact_payload(value))
+    values = js_values(calls)
+    assert_same(list(zip(labels, expected, values, strict=True)))
+    assert len(calls) > 200
+    crafted = values[redacted - 2 * (len(REDACT_TEXTS) + len(REDACT_VALUES)) : redacted]
+    shown = json.dumps(crafted, ensure_ascii=False)
+    for secret in ("S3CR3T", "K3Y", "8f1a2b3c", "MTczMzM", "abc123", "E1D", "H4SH"):
+        assert secret not in shown, secret
+    for kept in ("Expires=1796508000", "auth_key=1797511800-REDACTED", "br=947", "<too deep>"):
+        assert kept in shown, kept
+
+
+SITE_URLS = (
+    *EXPIRY_URLS,
+    "https://hwvideoseo.dramaboxdb.com/1/2.mp4?Expires=1796508000&Signature=S3CR3T&Key-Pair-Id=K3Y",
+    "https://cfcdn.netshort.com/o?a=0&auth_key=1797511800-S3CR3T-0-H4SH&br=947&eid=E1D&new=N#f",
+    "https://cfcdn.netshort.com/o?auth_key=-S3CR3T&auth_key=17-x&x",
+    "https://cfcdn.netshort.com/o?auth_key=\uff11\uff17-x",
+    "https://h/p?x=1&y=&z",
+    "https://h/p#x",
+    "https://h/p#x?y=1",
+    "https://h/p?Expires=1&Expires=2",
+    "https://h/p?Expires=1234567890123",
+    "https://User@WWW.DramaBox.com:8443/x?y",
+    "https://WWW.DRAMABOX.COM./x",
+    "https://[fe80::1%25Zone]:80/x",
+    "not an address",
+    "https://",
+    "",
+)
+
+
+#: DramaBox names (``bookNameEn``) as an episode page's address writes them: the site's own (``$``),
+#: every sign RFC 3986 lets a path segment keep or not, escapes, slashes, letters of any script,
+#: astral characters (two UTF-16 units, one Python character), a lone surrogate, the length bound.
+SLUG_NAMES = (
+    "Prices-Fell-a-Millionfold-5000$-Made-Me-the-Richest-Man",
+    "The-Racer-I-Should-Hate",
+    "a b",
+    "!$&'()*+,;=:@-._~",
+    "%2e%2e",
+    "100%",
+    "x/y",
+    "x\\y",
+    "x?y#z",
+    '"<>`{}|^[]',
+    "caf\u00e9",
+    "\u5bbf\u6575\u30ec\u30fc\u30b5\u30fc",
+    "\U0001f600" * 3,
+    "\ud800",
+    "a\udc00b",
+    "\u017f\u212a",
+    "..",
+    ".",
+    "",
+    "x" * 200,
+    "x" * 201,
+    "\U0001f600" * 200,
+    "\U0001f600" * 201,
+)
+
+
+def test_the_small_readers_match() -> None:
+    scalars = [value for value in FUZZ_SCALARS if not isinstance(value, float) or value == value]
+    scalars += [
+        "701576076",
+        "a b",
+        "x" * 64,
+        "x" * 65,
+        "c-1_2",
+        "234.382",
+        "1e3",
+        "0x10",
+        "1.5.5",
+        "123456789.123456789",
+        "1234567890",
+        149680,
+        499,
+        500,
+        10**13,
+        86400,
+        86400.4,
+        86400.5,
+        -0.0,
+        2**53 - 1,
+        2**53,
+        3.0,
+        3.5,
+        # JavaScript cannot tell 1.0 from 1: a whole float is the whole number in both
+        1.0,
+        1e15,
+        2.0**53,
+        1e300,
+        # an integer past every float: JavaScript reads it as Infinity, Python never makes it one
+        10**400,
+        -(10**400),
+    ]
+    hosts = list(site_dramabox.MEDIA_HOSTS)
+    readers = ("idText", "countOf", "textOf", "wholeSeconds", "msSeconds")
+    calls = [call(f"sites/base.{name}", value) for value in scalars for name in readers]
+    calls += [call("sites/base.urlHost", url) for url in SITE_URLS]
+    calls += [call("sites/base.httpsOn", url, hosts) for url in SITE_URLS]
+    calls += [
+        call("sites/base.queryValue", url, key)
+        for url in SITE_URLS
+        for key in ("Expires", "auth_key", "x")
+    ]
+    calls += [
+        call("sites/base.redactQuery", url, ["Expires", "a"], ["auth_key"]) for url in SITE_URLS
+    ]
+    calls += [call("sites/base.endpointOf", url) for url in SITE_URLS]
+    calls += [call("sites/dramabox.expiresOf", url) for url in SITE_URLS]
+    calls += [call("sites/netshort.expiresOf", url) for url in SITE_URLS]
+    calls += [call("sites/dramabox.redactUrl", url) for url in SITE_URLS]
+    calls += [call("sites/netshort.redactUrl", url) for url in SITE_URLS]
+    calls += [call("sites/dramabox.slugText", value) for value in scalars]
+    calls += [call("sites/dramabox.slugText", value) for value in SLUG_NAMES]
+    values = js_values(calls)
+    expected: list[Any] = []
+    for value in scalars:
+        expected += [
+            site_base.id_text(value),
+            site_base.count_of(value),
+            site_base.text_of(value),
+            site_base.whole_seconds(value),
+            site_base.ms_seconds(value),
+        ]
+    expected += [site_base.url_host(url) for url in SITE_URLS]
+    expected += [site_base.https_on(url, tuple(hosts)) for url in SITE_URLS]
+    expected += [
+        site_base.query_value(url, key) for url in SITE_URLS for key in ("Expires", "auth_key", "x")
+    ]
+    expected += [site_base.redact_query(url, ("Expires", "a"), ("auth_key",)) for url in SITE_URLS]
+    expected += [site_base.endpoint_of(url) for url in SITE_URLS]
+    expected += [site_dramabox.expires_of(url) for url in SITE_URLS]
+    expected += [site_netshort.expires_of(url) for url in SITE_URLS]
+    expected += [site_dramabox.redact_url(url) for url in SITE_URLS]
+    expected += [site_netshort.redact_url(url) for url in SITE_URLS]
+    expected += [site_dramabox.slug_text(value) for value in scalars]
+    expected += [site_dramabox.slug_text(value) for value in SLUG_NAMES]
+    assert_same(
+        [(index, py, js) for index, (py, js) in enumerate(zip(expected, values, strict=True))]
+    )
+    # the access rules over their inputs: DramaBox's entry, NetShort's flags
+    entries = [
+        entry for lst in dramabox_entry_corpus(random.Random(FUZZ_SEED + 55), 60) for entry in lst
+    ]
+    entries = [entry for entry in entries if isinstance(entry, dict)]
+    books = [None, {}, {"cover": "https://thwztchapter.dramaboxdb.com/b/1.jpg@w=360&h=640"}]
+    flags = [
+        [],
+        [False],
+        [False, False],
+        [True],
+        [None],
+        [False, None],
+        ["false"],
+        [0],
+        [False, True],
+    ]
+    accessible = [[], [True], [False], [None], [True, False]]
+    delisted = [None, True, False, 1, "true"]
+    calls = [call("sites/dramabox.entryAccess", entry) for entry in entries]
+    calls += [call("sites/dramabox.coverOf", entry, book) for entry in entries for book in books]
+    calls += [
+        call("sites/netshort.accessFrom", f, a, d)
+        for f in flags
+        for a in accessible
+        for d in delisted
+    ]
+    values = js_values(calls)
+    expected = [list(_as_lists(site_dramabox.entry_access(entry))) for entry in entries]
+    expected += [site_dramabox.cover_of(entry, book) for entry in entries for book in books]
+    expected += [
+        list(_as_lists(site_netshort.access_from(f, a, d)))
+        for f in flags
+        for a in accessible
+        for d in delisted
+    ]
+    assert_same(
+        [(index, py, js) for index, (py, js) in enumerate(zip(expected, values, strict=True))]
+    )
+
+
+def _as_lists(decision: tuple[str, tuple[str, ...], bool]) -> tuple[str, list[str], bool]:
+    access, hints, guessed = decision
+    return access, list(hints), guessed
+
+
+def test_the_sites_names_folders_texts_and_constants_are_the_python_ones() -> None:
+    ids = [
+        "7699393770256782354",
+        "dramabox:42000026799",
+        f"netshort:{NS_SITE_ID}",
+        ":1",
+        "a:b:c",
+        "evil:1",
+        "",
+        "dramabox:",
+    ]
+    calls = []
+    for series_id in ids:
+        calls += [
+            call("messages.siteOf", series_id),
+            call("messages.siteIdOf", series_id),
+            call("messages.folderTag", series_id),
+            call("sites/index.sourceName", series_id),
+        ]
+    calls += [call("messages.seriesKey", site, "42") for site in ("tiktok", "dramabox", "netshort")]
+    values = js_values(calls)
+    expected: list[Any] = []
+    for series_id in ids:
+        expected += [
+            models.site_of(series_id),
+            models.site_id_of(series_id),
+            models.folder_tag(series_id),
+            sites.source_name(series_id),
+        ]
+    expected += [models.series_key(site, "42") for site in ("tiktok", "dramabox", "netshort")]
+    assert_same(
+        [(index, py, js) for index, (py, js) in enumerate(zip(expected, values, strict=True))]
+    )
+
+    # the texts that name a site, the locked rows, the host permissions, each site's fields
+    episodes = [
+        Episode(
+            10,
+            "1",
+            "Episode 10",
+            "dramabox:1",
+            lock_hints=hints,
+            access="locked",
+            guessed_lock=guessed,
+        )
+        for hints, guessed in (
+            (("unlock=false",), False),
+            (("unlock unknown",), True),
+            (("isLock=true", "isDelisted=true"), False),
+            ((), False),
+        )
+    ]
+    keys = ("dramabox", "netshort")
+    texts: list[tuple[str, tuple[Any, ...]]] = [
+        ("noUsableUrlText", (site_base.GATE_EXPIRED,)),
+        ("unavailableText", ()),
+        ("lockedInRecordText", (["unlock=false", "x"],)),
+        ("lockedInRecordText", ([],)),
+        ("mediaRateLimitedText", ()),
+        ("pageStatusText", (404,)),
+        ("coverHostText", ()),
+        ("rateLimitedText", ()),
+        ("refusedText", (503,)),
+        ("blockPageText", ()),
+        ("hostPermissions", ()),
+    ]
+    python_texts = {
+        "noUsableUrlText": site_base.no_usable_url_text,
+        "unavailableText": site_base.unavailable_text,
+        "lockedInRecordText": lambda site, hints: site_base.locked_in_record_text(
+            site, tuple(hints)
+        ),
+        "mediaRateLimitedText": site_base.media_rate_limited_text,
+        "pageStatusText": site_base.page_status_text,
+        "coverHostText": site_base.cover_host_text,
+        "rateLimitedText": site_base.rate_limited_text,
+        "refusedText": site_base.refused_text,
+        "blockPageText": site_base.block_page_text,
+        "hostPermissions": lambda site: list(site.host_permissions),
+    }
+    calls = [
+        call("parity.siteLockedMessage", key, js_site_episode(episode), {"includeLocked": include})
+        for key in keys
+        for episode in episodes
+        for include in (False, True)
+    ]
+    calls += [call("parity.siteText", name, key, *args) for key in keys for name, args in texts]
+    calls += [call("parity.siteFields", key) for key in keys]
+    values = js_values(calls)
+    expected = [
+        site_base.locked_message(SITE_MODULES[key].SITE, episode, include_locked=include)
+        for key in keys
+        for episode in episodes
+        for include in (False, True)
+    ]
+    expected += [
+        python_texts[name](SITE_MODULES[key].SITE, *args) for key in keys for name, args in texts
+    ]
+    for key in keys:
+        site = SITE_MODULES[key].SITE
+        expected.append(
+            {
+                "key": site.key,
+                "name": site.name,
+                "origin": site.origin,
+                "linkHosts": list(site.link_hosts),
+                "mediaHosts": list(site.media_hosts),
+                "coverHosts": list(site.cover_hosts),
+                "mediaKind": site.media_kind,
+                "refusalStatuses": list(site.refusal_statuses),
+                "refusalMarkers": list(site.refusal_markers),
+                "dataMarker": site.data_marker,
+                "publicQueryKeys": list(site.public_query_keys),
+                "expiryQueryKeys": list(site.expiry_query_keys),
+                "linkExample": site.link_example,
+            }
+        )
+    assert_same(
+        [(index, py, js) for index, (py, js) in enumerate(zip(expected, values, strict=True))]
+    )
+
+    constants: dict[str, Any] = {
+        "messages.TIKTOK_SITE": models.TIKTOK_SITE,
+        "messages.TIKTOK_NAME": models.TIKTOK_NAME,
+        "messages.SITE_KEY_SEPARATOR": models.SITE_KEY_SEPARATOR,
+        "messages.FOLDER_TAG_SEPARATOR": models.FOLDER_TAG_SEPARATOR,
+        "messages.MAX_EPISODE_NUMBER": models.MAX_EPISODE_NUMBER,
+        "sites/base.EXPIRY_MARGIN_S": site_base.EXPIRY_MARGIN_S,
+        "sites/base.MEDIA_KIND_MP4": site_base.MEDIA_KIND_MP4,
+        "sites/base.MEDIA_KINDS": list(site_base.MEDIA_KINDS),
+        "sites/base.MAX_DURATION_S": site_base.MAX_DURATION_S,
+        "sites/base.SOURCE_LIST": site_base.SOURCE_LIST,
+        "sites/base.SOURCE_RECORD": site_base.SOURCE_RECORD,
+        "sites/base.SOURCE_NONE": site_base.SOURCE_NONE,
+        "sites/base.EPISODE_TITLE_PREFIX": site_base.EPISODE_TITLE_PREFIX,
+        "sites/base.GATE_LOCKED": site_base.GATE_LOCKED,
+        "sites/base.GATE_NO_URL": site_base.GATE_NO_URL,
+        "sites/base.GATE_NOT_HTTPS": site_base.GATE_NOT_HTTPS,
+        "sites/base.GATE_FOREIGN_HOST": site_base.GATE_FOREIGN_HOST,
+        "sites/base.GATE_NOT_OWN_RECORD": site_base.GATE_NOT_OWN_RECORD,
+        "sites/base.GATE_NO_EXPIRY": site_base.GATE_NO_EXPIRY,
+        "sites/base.GATE_EXPIRED": site_base.GATE_EXPIRED,
+        "sites/base.GATE_EXPIRES_SOON": site_base.GATE_EXPIRES_SOON,
+        "sites/base.NO_USABLE_URL_TEXT": site_base.NO_USABLE_URL_TEXT,
+        "sites/base.WATCH_IN_APP_TEXT": site_base.WATCH_IN_APP_TEXT,
+        "sites/base.NEVER_ASKED_TEXT": site_base.NEVER_ASKED_TEXT,
+        "sites/index.SITES": None,  # by its keys, below
+        "sitediscovery.PAGE_TIMEOUT_S": site_net.PAGE_TIMEOUT_S,
+        "sitediscovery.MAX_PAGE_BYTES": site_net.MAX_PAGE_BYTES,
+        "sitediscovery.MAX_SITE_REDIRECTS": site_net.MAX_REDIRECTS,
+        "sitediscovery.PAGE_ACCEPT": site_net.PAGE_ACCEPT,
+        "downloader.MAX_MEDIA_BYTES": site_net.MAX_MEDIA_BYTES,
+        "downloader.MEDIA_ACCEPT": site_net.MEDIA_ACCEPT,
+        "downloader.COVER_ACCEPT": site_net.COVER_ACCEPT,
+        "downloader.MAX_SITE_COVER_READ": site_downloader._MAX_COVER_READ,
+        "downloader.MAX_GETS_PER_EPISODE": site_downloader.MAX_GETS_PER_EPISODE,
+    }
+    for key, module in SITE_MODULES.items():
+        for name in (
+            "KEY",
+            "NAME",
+            "ORIGIN",
+            "PAGE_HOSTS",
+            "LINK_HOSTS",
+            "MEDIA_HOSTS",
+            "COVER_HOSTS",
+            "LOCKED_HINT",
+            "UNKNOWN_HINT",
+            "REFUSAL_STATUSES",
+            "REFUSAL_MARKERS",
+            "DATA_MARKER",
+            "PUBLIC_QUERY_KEYS",
+            "LINK_EXAMPLE",
+            "NO_DATA_MESSAGE",
+        ):
+            value = getattr(module, name)
+            constants[f"sites/{key}.{name}"] = list(value) if isinstance(value, tuple) else value
+    for name in ("DRAMA_PAGE", "EPISODE_PAGE", "EXPIRES_KEY", "FOREIGN_HINT", "NO_URL_HINT"):
+        constants[f"sites/dramabox.{name}"] = getattr(site_dramabox, name)
+    for name in ("AUTH_KEY", "DELISTED_HINT", "NOT_FREE_HINT", "DELISTED_WARNING"):
+        constants[f"sites/netshort.{name}"] = getattr(site_netshort, name)
+    names = list(constants)
+    values = js_values([call("$const", name) for name in names])
+    rows = []
+    for name, value in zip(names, values, strict=True):
+        if name == "sites/index.SITES":
+            rows.append((name, list(sites.SITES), list(value)))
+        else:
+            rows.append((name, constants[name], value))
+    assert_same(rows)
+
+
+def test_a_sites_report_line_and_warnings_name_the_site() -> None:
+    """``series_report`` / ``report_line`` of a site's drama — the generated runs of TikTok's
+    test, renamed a site's — and the listing's warnings with the site as their source."""
+    rng = random.Random(FUZZ_SEED + 56)
+    runs = generated_runs(rng, 200)
+    renamed: list[tuple[Series | None, list[DownloadResult], dict[str, Any]]] = []
+    for index, (series, results, options) in enumerate(runs):
+        series_id = ("dramabox:42", f"netshort:{NS_SITE_ID}")[index % 2]
+        options = dict(options)
+        if "series_id" in options:
+            options["series_id"] = series_id
+        if series is not None:
+            episodes = [replace(episode, series_id=series_id) for episode in series.episodes]
+            series = replace(series, series_id=series_id, episodes=episodes)
+            by_number = {episode.number: episode for episode in episodes}
+            results = [
+                replace(result, episode=by_number[result.episode.number]) for result in results
+            ]
+        else:
+            results = [
+                replace(result, episode=replace(result.episode, series_id=series_id))
+                for result in results
+            ]
+        renamed.append((series, results, options))
+    calls = [
+        call(
+            "parity.seriesReportToDict",
+            js_series(series) if series else None,
+            [js_result(result) for result in results],
+            js_report_options(options),
+        )
+        for series, results, options in renamed
+    ]
+    values = js_values(calls)
+    rows = []
+    for index, ((series, results, options), value) in enumerate(zip(renamed, values, strict=True)):
+        report = engine.series_report(series, results, **options)
+        rows.append((index, engine.report_to_dict(report), value))
+    assert_same(rows)
+    lines = [value["line"] for value in values]
+    assert any("missing from DramaBox's list" in line for line in lines)
+    assert any("missing from NetShort's list" in line for line in lines)
+    assert not any("TikTok" in line for line in lines)
+    sources = ("DramaBox", "NetShort", "TikTok")
+    warning_calls = []
+    warning_expected = []
+    for source in sources:
+        for total in (None, 0, 3, 5):
+            for skipped in ([], [models.SkippedItem(catalog.SKIP_NO_ID)]):
+                episodes = [report_episode(1), report_episode(3, "locked", hints=("unlock=false",))]
+                warning_calls.append(
+                    call(
+                        "catalog.catalogWarnings",
+                        [js_episode_in(episode) for episode in episodes],
+                        total,
+                        {
+                            "skipped": [js_skipped(item) for item in skipped],
+                            "itemsReceived": len(episodes) + len(skipped),
+                            "source": source,
+                        },
+                    )
+                )
+                warning_expected.append(
+                    catalog.catalog_warnings(
+                        episodes,
+                        total,
+                        skipped=skipped,
+                        items_received=len(episodes) + len(skipped),
+                        source=source,
+                    )
+                )
+    assert_same(
+        [
+            (index, py, js)
+            for index, (py, js) in enumerate(
+                zip(warning_expected, js_values(warning_calls), strict=True)
+            )
+        ]
+    )
+
+
+@pytest.mark.usefixtures("half_hour_time_zone")
+def test_a_sites_cooldown_texts_and_records_match() -> None:
+    start = 1761200000.0
+    reasons = ("DramaBox refused the page (HTTP 403): wait 30-60 minutes before trying again", "x")
+    calls = []
+    expected = []
+    for reason in reasons:
+        for site in ("DramaBox", "NetShort", "Drama<b>Box!", "!!", None):
+            calls.append(
+                call(
+                    "cooldown.makeCooldown",
+                    reason,
+                    "dramabox",
+                    {"now": start, "minutes": 30, "site": site},
+                )
+            )
+            recorded = cooldown.record_block(reason, "dramabox", now=start, site=site)
+            stored = json.loads(cooldown.cooldown_path().read_text(encoding="utf-8"))
+            expected.append({"cooldown": js_cooldown(recorded), "record": stored})
+    values = js_values(calls)
+    assert_same(
+        [(index, py, js) for index, (py, js) in enumerate(zip(expected, values, strict=True))]
+    )
+    lift = f"delete {cooldown.cooldown_path()} to lift it, at your own risk"
+    items = [
+        cooldown.Cooldown(start + 1800, reasons[0], "discovery", start, "DramaBox"),
+        cooldown.Cooldown(start + 1800, "r", "netshort", None, "NetShort"),
+    ]
+    messages = js_values(
+        [
+            call("cooldown.cooldownMessage", js_cooldown(item), {"now": start + 61, "lift": lift})
+            for item in items
+        ]
+    )
+    assert messages == [cooldown.cooldown_message(item, now=start + 61) for item in items]
+    assert all("before contacting any site again" in message for message in messages)
+    raws: list[Any] = [
+        {
+            "until": start,
+            "reason": "a",
+            "source": "dramabox",
+            "recorded_at": start,
+            "site": "DramaBox",
+        },
+        {"until": start, "reason": "a", "source": "x", "site": 5},
+        {"until": start, "reason": "a", "source": "x", "site": "a" * 60},
+        {"until": start, "reason": "a", "source": "x", "site": ""},
+    ]
+    parsed = js_values([call("cooldown.parseCooldown", raw) for raw in raws])
+    rows = []
+    for raw, value in zip(raws, parsed, strict=True):
+        cooldown.cooldown_path().write_text(json.dumps(raw), encoding="utf-8")
+        read = cooldown.read_cooldown()
+        rows.append((raw, js_cooldown(read) if read is not None else None, value))
+    assert_same(rows)

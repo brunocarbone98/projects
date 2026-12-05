@@ -1,19 +1,21 @@
 // @ts-check
 // The manifest is part of the line: exactly the permissions the README justifies, host access to
-// TikTok and its CDNs only, no content script and no right-click menu (DramaFetch 2.0.0 took the
-// right-click items and their favorites card reader away), no test key and no localhost in the
-// shipped file (the test harness adds both to a temporary COPY), no remote code — and the sources
-// never reach for an API the extension must not use (cookies, debugger, blocking webRequest) or no
-// longer uses (contextMenus, a message to a content script), nor does a function it injects into a
-// TikTok tab reach for an extension API or a storage (2.0.1), nor does anything press, read or
-// observe TikTok's Bookmark button or its request any more (3.0.0: the removal from the Favorites
-// is gone).
+// TikTok and its CDNs and (5.1.0) the seven DramaBox and NetShort hosts only, no content script and
+// no right-click menu (DramaFetch 2.0.0 took the right-click items and their favorites card reader
+// away), no test key and no localhost in the shipped file (the test harness adds both to a
+// temporary COPY), no remote code — and the sources never reach for an API the extension must not
+// use (cookies, debugger, blocking webRequest) or no longer uses (contextMenus, a message to a
+// content script), nor does a function it injects into a TikTok tab reach for an extension API or a
+// storage (2.0.1), nor does anything press, read or observe TikTok's Bookmark button or its request
+// any more (3.0.0: the removal from the Favorites is gone).
 import assert from "node:assert/strict";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { test } from "node:test";
 
 import { fetchInPage, pageTextInPage, scrollInPage } from "../src/app/discovery.js";
 import { TIKTOK_DOMAINS, hostCovered } from "../src/app/downloader.js";
+import { hostPermissions } from "../src/lib/sites/base.js";
+import { SITES } from "../src/lib/sites/index.js";
 
 /** @param {string} relative @returns {URL} */
 const file = (relative) => new URL(`../${relative}`, import.meta.url);
@@ -42,6 +44,20 @@ const HOSTS = [
   "https://*.ibytedtos.com/*",
   "https://*.ibyteimg.com/*",
   "https://*.muscdn.com/*",
+];
+/**
+ * 5.1.0 (the owner's decision of 2026-12-04: “Acepto cualquier permiso que Chrome requiera”): the
+ * free episodes of DramaBox and NetShort — their pages, videos and covers, exact hosts, no wildcard
+ * (README: the permissions table).
+ */
+const SITE_HOSTS = [
+  "https://www.dramabox.com/*",
+  "https://hwvideoseo.dramaboxdb.com/*",
+  "https://thwztvideo.dramaboxdb.com/*",
+  "https://thwztchapter.dramaboxdb.com/*",
+  "https://netshort.com/*",
+  "https://cfcdn.netshort.com/*",
+  "https://awscover.netshort.com/*",
 ];
 
 /**
@@ -191,16 +207,23 @@ test("nothing presses, reads or observes TikTok's Bookmark any more (DramaFetch 
   assert.doesNotMatch(html, /<dialog|setting-auto-remove|library-removed|bookmark/i, "app.html: no removal dialog, setting or line");
 });
 
-test("host access to TikTok and its media and image CDNs only, https, never localhost", () => {
+test("host access to TikTok and its media and image CDNs, and to DramaBox's and NetShort's own hosts only, https, never localhost", () => {
   const hosts = /** @type {string[]} */ (manifest["host_permissions"]);
-  assert.deepEqual(hosts, HOSTS);
-  for (const host of hosts) {
+  assert.deepEqual(hosts, [...HOSTS, ...SITE_HOSTS]);
+  for (const host of HOSTS) {
     assert.match(host, /^https:\/\/(www\.tiktok\.com|\*\.[a-z0-9-]+\.[a-z]+)\/\*$/);
-    assert.doesNotMatch(host, /localhost|127\.0\.0\.1|<all_urls>|\*:\/\//);
   }
-  // the Referer rule's request domains are the same domains, nothing more
-  const domains = hosts.map((host) => host.replace(/^https:\/\/(\*\.|www\.)?/, "").replace(/\/\*$/, ""));
+  for (const host of hosts) assert.doesNotMatch(host, /localhost|127\.0\.0\.1|<all_urls>|\*:\/\//);
+  // the Referer rule's request domains are TikTok's domains, nothing more
+  const domains = HOSTS.map((host) => host.replace(/^https:\/\/(\*\.|www\.)?/, "").replace(/\/\*$/, ""));
   assert.deepEqual([...new Set(domains)].sort(), [...TIKTOK_DOMAINS].sort());
+  // 5.1.0: each site's pages, videos and covers — exact hosts, no wildcard — and no other; no
+  // Referer rule covers them (no TikTok domain is a site's)
+  assert.deepEqual(SITE_HOSTS, Object.values(SITES).flatMap((site) => hostPermissions(site)));
+  for (const host of SITE_HOSTS) {
+    assert.match(host, /^https:\/\/[a-z0-9.-]+\/\*$/);
+    assert.ok(!TIKTOK_DOMAINS.some((domain) => host.includes(domain)), host);
+  }
 });
 
 test("the shipped manifest is never the test build", () => {

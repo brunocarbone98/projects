@@ -89,24 +89,26 @@ const shownAsIs = (text) => text;
 
 /**
  * @param {number} number
- * @param {{locked?: boolean}} [options]
+ * @param {{locked?: boolean, seriesId?: string}} [options]
  */
 function episode(number, options = {}) {
-  return makeEpisode({ number, itemId: `i${number}`, title: `Episode ${number}`, seriesId: SERIES_ID, seriesName: "Red Sapphire", durationS: 3, access: options.locked ? "locked" : "free", coverUrl: null, raw: {} });
+  const seriesId = options.seriesId ?? SERIES_ID;
+  return makeEpisode({ number, itemId: `i${number}`, title: `Episode ${number}`, seriesId, seriesName: "Red Sapphire", durationS: 3, access: options.locked ? "locked" : "free", coverUrl: null, raw: {} });
 }
 
 /**
  * A finished run of the series “Red Sapphire” whose list held `count` episodes, over `rows`
  * (`[number, status, message?]`; every other listed episode with no row); `locked` the listed ones
- * the session may not play.
+ * the session may not play; `seriesId` another drama's id than TikTok's “Red Sapphire” (5.1.0: a site's).
  * @param {number} count
  * @param {[number, string, string?][]} rows
- * @param {{locked?: number[], stopped?: string | null, error?: string | null, name?: string}} [options]
+ * @param {{locked?: number[], stopped?: string | null, error?: string | null, name?: string, seriesId?: string}} [options]
  * @returns {import("../src/app/engine.js").SeriesRun}
  */
 function run(count, rows, options = {}) {
-  const episodes = Array.from({ length: count }, (_, index) => episode(index + 1, { locked: options.locked?.includes(index + 1) }));
-  const series = { seriesId: SERIES_ID, name: options.name ?? "Red Sapphire", episodes, totalHint: null, warnings: [] };
+  const seriesId = options.seriesId ?? SERIES_ID;
+  const episodes = Array.from({ length: count }, (_, index) => episode(index + 1, { locked: options.locked?.includes(index + 1), seriesId }));
+  const series = { seriesId, name: options.name ?? "Red Sapphire", episodes, totalHint: null, warnings: [] };
   const results = rows.map(([number, status, message]) => ({
     episode: /** @type {import("../src/lib/catalog.js").Episode} */ (episodes[number - 1]),
     status: /** @type {import("../src/lib/messages.js").Status} */ (status),
@@ -114,7 +116,7 @@ function run(count, rows, options = {}) {
     message: message ?? `${status} ${number}`,
   }));
   return {
-    ref: { kind: "series", seriesId: SERIES_ID, episodeHint: null, sourceUrl: SERIES_ID },
+    ref: { kind: "series", seriesId, episodeHint: null, sourceUrl: seriesId },
     series,
     results,
     report: seriesReport(series, results, { stopped: options.stopped ?? null }),
@@ -711,6 +713,52 @@ test("3.0.1, episodes TikTok's list lacked: their rows give the ⚠ alert with i
     assert.equal(dramaAlert(absent, { ...target([4, 5]), missing: [4, 5] }, shownAsIs)?.message, "E04, E05 no están en la lista de TikTok.");
     assert.equal(dramaAlert(absent, { ...target([2, 4]), missing: [4] }, shownAsIs)?.message, "E02 no se descargó. E04 no está en la lista de TikTok.");
     assert.equal(autoRetryAlert(absent, { ...target([4]), missing: [4] }).message, "E04 no está en la lista de TikTok. DramaFetch lo intenta una vez más por su cuenta.");
+  } finally {
+    spanish.restore();
+  }
+});
+
+test("5.1.0: a DramaBox or NetShort drama's alerts name that site's list, never TikTok's — the episodes it lacks, the free ones not asked for, a list that may be incomplete —; TikTok's read as before; Spanish too", () => {
+  const DBX = "dramabox:42000026799";
+  const NSX = "netshort:2103011204422307841";
+  /** @param {string} seriesId @param {number[]} numbers @param {{missing?: number[], guessed?: number[]}} [more] @returns {import("../src/app/app.js").RetryTarget} */
+  const siteTarget = (seriesId, numbers, more = {}) => ({ seriesId, name: "Red Sapphire", numbers, ...more });
+  const fake = fakeChrome();
+  try {
+    const box = run(60, Array.from({ length: 60 }, (_, index) => /** @type {[number, string]} */ ([index + 1, "done"])), { seriesId: DBX });
+    assert.equal(dramaAlert(box, siteTarget(DBX, [61, 62], { missing: [61, 62] }), shownAsIs)?.message, "E61, E62 are not in DramaBox's list.");
+    assert.equal(dramaAlert(box, siteTarget(DBX, [5, 61], { missing: [61] }), shownAsIs)?.message, "E05 did not download. E61 is not in DramaBox's list.");
+    const short = run(3, [[1, "done"], [2, "skipped-locked"], [3, "done"]], { seriesId: NSX });
+    assert.equal(
+      dramaAlert(short, siteTarget(NSX, [2, 4], { missing: [4], guessed: [2] }), shownAsIs)?.message,
+      "E04 is not in NetShort's list. E02 was not asked for: NetShort's list made it look locked.",
+    );
+    assert.equal(dramaAlert(short, siteTarget(NSX, [2, 3], { guessed: [2, 3] }), shownAsIs)?.message, "E02, E03 were not asked for: NetShort's list made them look locked.");
+    assert.equal(autoRetryAlert(box, siteTarget(DBX, [61], { missing: [61] })).message, "E61 is not in DramaBox's list. DramaFetch tries once more on its own.");
+    assert.equal(notRetriedAlert(siteTarget(DBX, [61, 62], { missing: [61, 62] }), "stopped by you", shownAsIs).message, "E61, E62 are not in DramaBox's list.");
+    assert.equal(stoppedRetryAlert(siteTarget(NSX, [5, 62], { missing: [62] }), "stopped by you", shownAsIs).message, "E05 did not download. E62 is not in NetShort's list.");
+    const ended = run(3, [[1, "done"], [2, "done"], [3, "done"]], { seriesId: DBX });
+    ended.series = { ...(/** @type {import("../src/lib/catalog.js").Series} */ (ended.series)), earlyEnd: "x" };
+    ended.report = seriesReport(ended.series, ended.results);
+    assert.equal(dramaAlert(ended, null, shownAsIs)?.title, "⚠ Red Sapphire — DramaBox's list may be incomplete");
+    // TikTok's own alerts read as before
+    const tiktok = run(3, [[1, "done"], [2, "done"], [3, "done"]]);
+    assert.equal(dramaAlert(tiktok, siteTarget(SERIES_ID, [4], { missing: [4] }), shownAsIs)?.message, "E04 is not in TikTok's list.");
+    assert.equal(notRetriedAlert(siteTarget(SERIES_ID, [4], { guessed: [4] }), "stopped by you", shownAsIs).message, "E04 was not asked for: TikTok's list made it look locked.");
+  } finally {
+    fake.restore();
+  }
+  const spanish = fakeChrome({ language: "es" });
+  try {
+    const box = run(3, [[1, "done"], [2, "done"], [3, "done"]], { seriesId: DBX });
+    assert.equal(dramaAlert(box, siteTarget(DBX, [4, 5], { missing: [4, 5] }), shownAsIs)?.message, "E04, E05 no están en la lista de DramaBox.");
+    assert.equal(
+      dramaAlert(box, siteTarget(DBX, [2, 4], { missing: [4], guessed: [2] }), shownAsIs)?.message,
+      "E04 no está en la lista de DramaBox. E02 no se pidió: la lista de DramaBox lo hacía parecer bloqueado.",
+    );
+    box.series = { ...(/** @type {import("../src/lib/catalog.js").Series} */ (box.series)), earlyEnd: "x" };
+    box.report = seriesReport(box.series, box.results);
+    assert.equal(dramaAlert(box, null, shownAsIs)?.title, "⚠ Red Sapphire — puede que la lista de DramaBox esté incompleta");
   } finally {
     spanish.restore();
   }

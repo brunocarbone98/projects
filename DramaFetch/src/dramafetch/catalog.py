@@ -99,7 +99,7 @@ from dataclasses import dataclass, field
 from typing import Any, NamedTuple
 from urllib.parse import parse_qs, urlsplit
 
-from dramafetch.models import QUALITY_MODES, Episode, SkippedItem
+from dramafetch.models import QUALITY_MODES, TIKTOK_NAME, Episode, SkippedItem
 
 #: How deep the recursive searches descend into a payload before giving up.
 MAX_DEPTH = 12
@@ -1606,6 +1606,7 @@ def catalog_warnings(
     skipped: Iterable[SkippedItem] = (),
     items_received: int | None = None,
     placed: Iterable[Placed] = (),
+    source: str = TIKTOK_NAME,
 ) -> list[str]:
     """Human-readable oddities of a listing, in this order: the gaps below the highest number
     listed; one line per item left out for another one's number — those ``episodes`` holds
@@ -1617,7 +1618,9 @@ def catalog_warnings(
     numbers listed whenever they differ (``TikTok announces N episodes, M listed``: more listed
     than it announces, or fewer — 3.0.1, the review's L2: other items received never silence it);
     when :func:`count_check` finds the list uncertain, what TikTok counts, what was listed and
-    that DramaFetch cannot tell (:func:`uncertain_text`); the locked count."""
+    that DramaFetch cannot tell (:func:`uncertain_text`); the locked count. ``source`` (5.1.0) names
+    whose list it is in those texts: ``TikTok`` by default, a site's name for its drama
+    (``dramafetch.sites``) — TikTok's texts are unchanged."""
     warnings: list[str] = []
     numbers = sorted({episode.number for episode in episodes})
     expected = 1
@@ -1630,12 +1633,14 @@ def catalog_warnings(
     warnings.extend(placed_text(item) for item in sorted(placed, key=_placed_number_of))
     reasons = Counter(item.reason for item in skipped)
     order = [*SKIP_REASONS, *(reason for reason in reasons if reason not in SKIP_REASONS)]
-    warnings.extend(_skipped_text(reasons[reason], reason) for reason in order if reasons[reason])
+    warnings.extend(
+        _skipped_text(reasons[reason], reason, source) for reason in order if reasons[reason]
+    )
     if total_hint is not None and total_hint > 0 and len(numbers) != total_hint:
-        warnings.append(f"TikTok announces {total_hint} episodes, {len(numbers)} listed")
+        warnings.append(announces_text(total_hint, len(numbers), source))
     check = count_check(numbers, total_hint, items_received)
     if check.uncertain and total_hint is not None:
-        warnings.append(uncertain_text(total_hint, len(numbers), check.other_items))
+        warnings.append(uncertain_text(total_hint, len(numbers), check.other_items, source))
     locked = sum(1 for episode in episodes if episode.locked)
     if locked == 1:
         warnings.append("1 episode looks locked")
@@ -1673,6 +1678,17 @@ def placed_text(placed: Placed) -> str:
 UNCERTAIN_TEXT = "TikTok's list may be incomplete"
 
 
+def uncertain_lead(source: str = TIKTOK_NAME) -> str:
+    """How an uncertain list's texts start (5.1.0: whose list it is): :data:`UNCERTAIN_TEXT` for
+    TikTok's, ``DramaBox's list may be incomplete`` for a site's."""
+    return f"{source}'s list may be incomplete"
+
+
+def announces_text(total: int, listed: int, source: str = TIKTOK_NAME) -> str:
+    """``TikTok announces 66 episodes, 65 listed`` (5.1.0: or the site whose list it is)."""
+    return f"{source} announces {total} episodes, {listed} listed"
+
+
 def other_items_text(count: int) -> str:
     """``1 other item (a trailer or a highlight)`` / ``2 other items (trailers or highlights)``."""
     if count == 1:
@@ -1680,13 +1696,14 @@ def other_items_text(count: int) -> str:
     return f"{count} other items (trailers or highlights)"
 
 
-def uncertain_text(total: int, listed: int, other: int) -> str:
+def uncertain_text(total: int, listed: int, other: int, source: str = TIKTOK_NAME) -> str:
     """The warning of an uncertain list (3.0.1, the review's L2): ``TikTok's list may be
     incomplete: TikTok counts 66 episodes; 65 episodes and 1 other item (a trailer or a
     highlight) were listed, so DramaFetch cannot tell whether an episode is missing — paste the
-    drama again later to check again``."""
+    drama again later to check again`` (5.1.0: ``source`` names whose list it is)."""
     return (
-        f"{UNCERTAIN_TEXT}: TikTok counts {_episodes_text(total)}; {_episodes_text(listed)} and "
+        f"{uncertain_lead(source)}: {source} counts {_episodes_text(total)}; "
+        f"{_episodes_text(listed)} and "
         f"{other_items_text(other)} were listed, so DramaFetch cannot tell whether an episode is "
         "missing — paste the drama again later to check again"
     )
@@ -1704,9 +1721,9 @@ def _duplicate_text(duplicate: Duplicate) -> str:
     )
 
 
-def _skipped_text(count: int, reason: str) -> str:
+def _skipped_text(count: int, reason: str, source: str = TIKTOK_NAME) -> str:
     items = "item" if count == 1 else "items"
-    return f"TikTok listed {count} {items} DramaFetch could not read ({reason})"
+    return f"{source} listed {count} {items} DramaFetch could not read ({reason})"
 
 
 def _gap_text(low: int, high: int) -> str:

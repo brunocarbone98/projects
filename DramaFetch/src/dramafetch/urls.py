@@ -5,6 +5,10 @@ Verified facts (October 2026): the short-drama entry point is
 series (TikTok: `dramaID`), the trailing number is the 1-based episode. yt-dlp does not recognise
 this URL (yt-dlp/yt-dlp#17725); it does download the ordinary `/@user/video/<item_id>` page of each
 episode, and the username segment is not checked, so `@_` works.
+
+5.1.0: a DramaBox or NetShort drama link (``dramafetch.sites``) is read after TikTok's patterns,
+as ``<site>:<id>`` (``models.series_key``). Bare ids stay TikTok's: NetShort's 19-digit ids lie
+inside TikTok's range, so a site's drama needs its link.
 """
 
 from __future__ import annotations
@@ -13,12 +17,15 @@ import re
 
 from dramafetch.errors import UnsupportedUrlError
 from dramafetch.models import TIKTOK_BASE_URL, SeriesRef, VideoRef
+from dramafetch.sites import parse_site_url, site_link_problem
+from dramafetch.sites.base import TAIL
 
 _HOST = r"https?://(?:www\.|m\.)?tiktok\.com"
-# A query or a fragment runs to the end of the line and holds no whitespace and no other TikTok
-# address: two links on one line — a space between them, a comma, or none at all — are refused,
-# never read as the first one with the second hidden in its query.
-_TAIL = r"/?(?:[?#](?:(?!tiktok\.com/)\S)*)?$"
+# A query or a fragment runs to the end of the line and holds no whitespace and no other address
+# of a site DramaFetch reads — TikTok's, DramaBox's, NetShort's (5.1.0: ``sites.base.TAIL``, the
+# rule of every site's links): two links on one line — a space between them, a comma, or none at
+# all — are refused, never read as the first one with the second hidden in its query.
+_TAIL = TAIL
 # Ids and episode numbers are ASCII digits, [0-9] — never \d, which also takes full-width (IME) or
 # Arabic-Indic digits: such text would pass for an id TikTok cannot have and cost a request.
 SERIES_EPISODE_RE = re.compile(
@@ -55,6 +62,11 @@ def parse_input(text: str) -> SeriesRef | VideoRef:
         return SeriesRef(series_id=m.group("id"), episode_hint=None, source_url=candidate)
     if (m := VIDEO_RE.match(candidate)) is not None:
         return VideoRef(item_id=m.group("id"), author=m.group("user"), source_url=candidate)
+    # 5.1.0: a DramaBox or NetShort drama, after TikTok's patterns (never a bare id)
+    if (site_ref := parse_site_url(candidate)) is not None:
+        return site_ref
+    if (problem := site_link_problem(candidate)) is not None:
+        raise UnsupportedUrlError(problem)
     if SHORT_LINK_RE.match(candidate):
         raise UnsupportedUrlError(
             "Short links (vm.tiktok.com, vt.tiktok.com, tiktok.com/t/…) are not resolved: open the "

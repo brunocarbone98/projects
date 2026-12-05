@@ -10,7 +10,9 @@
  *
  * What the report holds, and what it never holds: the raw list items (`Episode.raw`) as TikTok
  * served them — the whole point: a payload field that makes DramaFetch call an episode locked, a
- * duration the media contradicts — which carry time-limited signed media links; per series a
+ * duration the media contradicts — which carry time-limited signed media links (a DramaBox or
+ * NetShort drama's entries, 5.1.0, with every signed value redacted as `--dump-raw` writes them —
+ * `sites/base.redactData` —: no signed address of a site in a report); per series a
  * digest of every LISTED episode (`episodes_digest`: number, access, hints, whether DramaFetch only
  * guessed it was locked (3.0.1), the video's duration, size and bitrate, the sound's id, title,
  * duration and `original` flag, `IsPreview` / `PreviewType` — the fields the SHORT-HEADER rule and
@@ -38,13 +40,15 @@ import {
   FAILED_RATE_LIMITED,
   FAILED_UNAVAILABLE,
   INCOMPLETE_PREFIX,
-  NOT_LISTED_PREFIX,
   SHORT_SERVED_PREFIX,
   SKIPPED_EXISTS,
   SKIPPED_LOCKED,
   STOPPED_PREFIX,
 } from "./messages.js";
 import { chromeSafeFilename, downloadFilename } from "./naming.js";
+import { isNotListed } from "./report.js";
+import { redactData } from "./sites/base.js";
+import { siteOfSeries } from "./sites/index.js";
 
 /** The report's format version (`dramafetch_report`). */
 export const REPORT_VERSION = 1;
@@ -52,9 +56,9 @@ export const REPORT_VERSION = 1;
 export const REPORTS_FOLDER = "reports";
 /** The report's own one-line description (`what_this_is`). */
 export const WHAT_THIS_IS =
-  "The episodes of one run that did not download, what DramaFetch asked TikTok and what came back. " +
-  "It holds the list entries TikTok served to your session (with their time-limited video links) " +
-  "and never a cookie, a token or a request header.";
+  "The episodes of one run that did not download, what DramaFetch asked TikTok (or DramaBox, or NetShort) and what came back. " +
+  "It holds the list entries TikTok served to your session (with their time-limited video links; a DramaBox or NetShort " +
+  "drama's entries with every signed value redacted) and never a cookie, a token or a request header.";
 
 // ------------------------------------------------------------------- the probable causes
 // Fixed parts of the texts of {@link probableCause}, one per rule, in the order the rules apply.
@@ -115,9 +119,10 @@ export const INVALID_FILE_CAUSE_SUFFIX =
   "): worth one retry; if it repeats, the rendition TikTok serves this session is broken";
 /**
  * Rule 11 (3.0.1): an episode TikTok's list lacked — a `failed-unavailable` row whose message starts
- * with `NOT_LISTED_PREFIX`, made without a request (`report.notListedResults`). True whether or not
- * the gap filling reached its page (the lead's D10: the filling stops after `GAP_FILL_REQUESTS`
- * requests, or at an answer without a list): the listing section says which pages were asked.
+ * with `NOT_LISTED_PREFIX` (5.1.0: or a site's `not in DramaBox's list`, `report.isNotListed`), made
+ * without a request (`report.notListedResults`). True whether or not the gap filling reached its
+ * page (the lead's D10: the filling stops after `GAP_FILL_REQUESTS` requests, or at an answer without
+ * a list): the listing section says which pages were asked.
  */
 export const NOT_LISTED_CAUSE =
   "missing from the episode list TikTok served to your session (this series' listing section shows each page asked, " +
@@ -129,6 +134,66 @@ export const UNAVAILABLE_CAUSE_SUFFIX =
   "): locked, region-restricted, not logged in, or TikTok served no video at any play URL";
 /** Rule 13: `<prefix><message>`. */
 export const FAILED_CAUSE_PREFIX = "download failed: ";
+
+// 5.1.0: the same rules for a DramaBox or NetShort drama's rows ({@link CauseRow}.source), in that
+// site's words (`{site}`: its name) wherever TikTok's text names TikTok, its app, its session or its
+// list: DramaFetch reads a site's public pages as a visitor — no session, no gap filling — and never
+// asks a site for an episode it takes for locked (`catalog.skipsLocked`). TikTok's texts above stay.
+
+/**
+ * Rule 2 for a site: `<prefix><a> s of <e> s<suffix>`. Neither DramaBox's nor NetShort's list
+ * gives a file size, so no site row is short-served today; the words are there so that a site
+ * whose list does never gets TikTok's.
+ */
+export const SITE_SHORT_SERVED_CAUSE_PREFIX =
+  "{site} serves this episode short: the file is the whole episode by size but its header stops at ";
+export const SITE_SHORT_SERVED_CAUSE_SUFFIX =
+  ". Either a preview clip or a defective encode on {site}'s side — the list cannot tell: if {site}'s own " +
+  "player plays it whole, watch it there";
+/** Rule 3 for a site: HTTP 429 on one of its pages or on its video host. */
+export const SITE_RATE_LIMITED_CAUSE =
+  "{site} limited the rate of requests (HTTP 429): the run stopped and the 30-minute cooldown started; " +
+  "nothing is wrong with the episode";
+/** Rule 4 for a site: one of its pages refused (403, NetShort's 503 too) or a block page in its place. */
+export const SITE_BLOCKED_CAUSE =
+  "{site} refused a page or answered with a block page or a human check, which DramaFetch never solves; " +
+  "the run stopped and the cooldown started";
+/** Rule 7 for a site: `<prefix><hints or "no clue"><suffix>`. */
+export const SITE_LOCKED_CAUSE_PREFIX = "locked on {site}: ";
+export const SITE_LOCKED_CAUSE_SUFFIX =
+  " — the page DramaFetch read marks it so, and DramaFetch never asks {site} for a locked episode; " +
+  "watch it in the {site} app";
+/** Rule 7 for a site's guessed lock (`unlock unknown`, `isLock unknown`, no address on its video host). */
+export const SITE_GUESSED_LOCKED_CAUSE_PREFIX =
+  "not asked for: {site}'s list does not mark it locked, but DramaFetch's own rules guessed it was: ";
+export const SITE_GUESSED_LOCKED_CAUSE_SUFFIX =
+  " — DramaFetch never asks {site} for an episode it takes for locked; Retry lists the drama again and " +
+  "downloads it if that list shows it free";
+/** Rule 8 for a site (it announces no size): `the file plays <a> s where the list announces <e> s<middle><hints>`. */
+export const SITE_SHORTER_FILE_CAUSE_MIDDLE =
+  " — a shorter file than listed: a preview clip or a defective encode on {site}'s side; the list's marks for it: ";
+/** Rule 10 for a site: `<prefix><reason><suffix>`. */
+export const SITE_INVALID_FILE_CAUSE_PREFIX = "the file {site} served is not a valid episode video (";
+export const SITE_INVALID_FILE_CAUSE_SUFFIX = "): worth one retry; if it repeats, the file {site} serves is broken";
+/** Rule 11 for a site: its list is one page, with no gap filling. */
+export const SITE_NOT_LISTED_CAUSE =
+  "missing from {site}'s list (the one page of the drama DramaFetch reads did not name it): a later listing " +
+  "may hold it, and Retry lists the drama again";
+/** Rule 12 for a site: `<prefix><message><suffix>`. */
+export const SITE_UNAVAILABLE_CAUSE_PREFIX = "no video DramaFetch may use (";
+export const SITE_UNAVAILABLE_CAUSE_SUFFIX =
+  "): a lock on the episode's own page, an address {site} refused, let expire or did not name, or a body " +
+  "that is no video";
+
+/**
+ * A site cause with `{site}` replaced by the site's name.
+ * @param {string} text
+ * @param {string} site
+ * @returns {string}
+ */
+function siteWords(text, site) {
+  return text.replaceAll("{site}", site);
+}
 
 /** The verification reason of a file whose duration disagrees with the list (`lib/mp4.verifyVideo`). */
 const DURATION_RE = /^duration (\d+(?:\.\d+)?) s, expected (\d+(?:\.\d+)?) s/;
@@ -170,6 +235,8 @@ const SHORT_SERVED_RE = / but it plays (\d+(?:\.\d+)?) s of (\d+(?:\.\d+)?) s �
  * @property {number | null} durationS
  * @property {boolean} [guessedLock] the row of a free episode DramaFetch only guessed was locked
  *   (3.0.1, `report.isGuessedLocked`)
+ * @property {string | null} [source] the name of the drama's site (5.1.0: `DramaBox`, `NetShort`):
+ *   its causes in that site's words; null or absent for a TikTok drama's row
  *
  * @typedef {object} EpisodeInput One result row of a run, with its episode and its trace.
  * @property {number} number
@@ -317,7 +384,9 @@ export function slimRows(episodes) {
 /**
  * The probable cause of a row that did not download, from its status, its message, what the list
  * said of the episode and (when the rules need it) its trace. English, stored like every engine
- * text, never shown in the UI. The rules apply in order; the first that matches decides.
+ * text, never shown in the UI. The rules apply in order; the first that matches decides. A DramaBox
+ * or NetShort drama's row (`row.source`, 5.1.0) gets the same rules in that site's words (the
+ * `SITE_*` texts): nothing in it names TikTok.
  * @param {CauseRow} row
  * @param {EpisodeTrace | null} _trace the episode's trace (no rule reads it yet; the shape is fixed)
  * @returns {string}
@@ -325,17 +394,32 @@ export function slimRows(episodes) {
 export function probableCause(row, _trace) {
   const { status, message } = row;
   const hints = row.lockHints.join("; ");
+  const site = row.source ?? null;
+  /** @type {(tiktok: string, text: string) => string} TikTok's text, or the site's in its words */
+  const words = (tiktok, text) => (site === null ? tiktok : siteWords(text, site));
   if (message.startsWith(STOPPED_PREFIX)) return `${NOT_ATTEMPTED_CAUSE} (${message.slice(STOPPED_PREFIX.length)})`;
   if (message.startsWith(SHORT_SERVED_PREFIX)) {
     const window = SHORT_SERVED_RE.exec(message);
-    if (window !== null) return `${SHORT_SERVED_CAUSE_PREFIX}${window[1]} s of ${window[2]} s${SHORT_SERVED_CAUSE_SUFFIX}`;
+    if (window !== null) {
+      return (
+        `${words(SHORT_SERVED_CAUSE_PREFIX, SITE_SHORT_SERVED_CAUSE_PREFIX)}${window[1]} s of ${window[2]} s` +
+        words(SHORT_SERVED_CAUSE_SUFFIX, SITE_SHORT_SERVED_CAUSE_SUFFIX)
+      );
+    }
   }
-  if (status === FAILED_RATE_LIMITED) return RATE_LIMITED_CAUSE;
-  if (status === FAILED_BLOCKED) return BLOCKED_CAUSE;
+  if (status === FAILED_RATE_LIMITED) return words(RATE_LIMITED_CAUSE, SITE_RATE_LIMITED_CAUSE);
+  if (status === FAILED_BLOCKED) return words(BLOCKED_CAUSE, SITE_BLOCKED_CAUSE);
   if (status === FAILED_LOGIN) return LOGIN_CAUSE;
   if (message.includes(DRM_MARK)) return DRM_CAUSE;
-  if (status === SKIPPED_LOCKED && row.guessedLock === true) return `${GUESSED_LOCKED_CAUSE_PREFIX}${hints || "no clue"}${GUESSED_LOCKED_CAUSE_SUFFIX}`;
-  if (status === SKIPPED_LOCKED) return `${LOCKED_CAUSE_PREFIX}${hints || "no clue"}${LOCKED_CAUSE_SUFFIX}`;
+  if (status === SKIPPED_LOCKED && row.guessedLock === true) {
+    return (
+      `${words(GUESSED_LOCKED_CAUSE_PREFIX, SITE_GUESSED_LOCKED_CAUSE_PREFIX)}${hints || "no clue"}` +
+      words(GUESSED_LOCKED_CAUSE_SUFFIX, SITE_GUESSED_LOCKED_CAUSE_SUFFIX)
+    );
+  }
+  if (status === SKIPPED_LOCKED) {
+    return `${words(LOCKED_CAUSE_PREFIX, SITE_LOCKED_CAUSE_PREFIX)}${hints || "no clue"}${words(LOCKED_CAUSE_SUFFIX, SITE_LOCKED_CAUSE_SUFFIX)}`;
+  }
   if (message.startsWith(INCOMPLETE_PREFIX)) {
     const reason = message.slice(INCOMPLETE_PREFIX.length);
     const durations = DURATION_RE.exec(reason);
@@ -345,17 +429,19 @@ export function probableCause(row, _trace) {
       if (actual < expected) {
         return (
           `${SHORTER_FILE_CAUSE_PREFIX}${durations[1]} s where the list announces ${durations[2]} s` +
-          `${SHORTER_FILE_CAUSE_MIDDLE}${hints || "none"}`
+          `${words(SHORTER_FILE_CAUSE_MIDDLE, SITE_SHORTER_FILE_CAUSE_MIDDLE)}${hints || "none"}`
         );
       }
       return `the file lasts ${durations[1]} s where the list announces ${durations[2]} s${LONGER_FILE_CAUSE_SUFFIX}`;
     }
     const truncated = TRUNCATED_RE.exec(reason);
     if (truncated !== null) return `${CUT_SHORT_CAUSE_PREFIX}${truncated[1]}${CUT_SHORT_CAUSE_SUFFIX}`;
-    return `${INVALID_FILE_CAUSE_PREFIX}${reason}${INVALID_FILE_CAUSE_SUFFIX}`;
+    return `${words(INVALID_FILE_CAUSE_PREFIX, SITE_INVALID_FILE_CAUSE_PREFIX)}${reason}${words(INVALID_FILE_CAUSE_SUFFIX, SITE_INVALID_FILE_CAUSE_SUFFIX)}`;
   }
-  if (status === FAILED_UNAVAILABLE && message.startsWith(NOT_LISTED_PREFIX)) return NOT_LISTED_CAUSE;
-  if (status === FAILED_UNAVAILABLE) return `${UNAVAILABLE_CAUSE_PREFIX}${message}${UNAVAILABLE_CAUSE_SUFFIX}`;
+  if (isNotListed({ status, message })) return words(NOT_LISTED_CAUSE, SITE_NOT_LISTED_CAUSE);
+  if (status === FAILED_UNAVAILABLE) {
+    return `${words(UNAVAILABLE_CAUSE_PREFIX, SITE_UNAVAILABLE_CAUSE_PREFIX)}${message}${words(UNAVAILABLE_CAUSE_SUFFIX, SITE_UNAVAILABLE_CAUSE_SUFFIX)}`;
+  }
   // the downloader's own failures already start with the prefix: never `download failed: download failed: …`
   const rest = message.startsWith(FAILED_CAUSE_PREFIX) ? message.slice(FAILED_CAUSE_PREFIX.length) : message;
   return `${FAILED_CAUSE_PREFIX}${rest}`;
@@ -450,9 +536,10 @@ function episodeLabel(number) {
 
 /**
  * @param {EpisodeInput} episode
+ * @param {import("./sites/base.js").Site | null} site the drama's site, null for TikTok's
  * @returns {CauseRow}
  */
-function causeRow(episode) {
+function causeRow(episode, site) {
   return {
     status: episode.status,
     message: episode.message,
@@ -461,15 +548,31 @@ function causeRow(episode) {
     drm: episode.drm,
     durationS: episode.durationS,
     guessedLock: episode.guessedLock === true,
+    source: site === null ? null : site.name, // 5.1.0: the site's words
   };
 }
 
 /**
- * The report's entry of a row that did not download (snake_case keys; `raw` as served, untouched).
+ * The list entry a report keeps of an episode: TikTok's as served, untouched; a DramaBox or
+ * NetShort drama's (5.1.0) with no signed value in it — `sites/base.redactData`, what `--dump-raw`
+ * keeps: its media address' `Signature`, `Key-Pair-Id` and `auth_key` (but its expiry) and every
+ * other address' query values `REDACTED` (the spec: no signed URL in a report).
+ * @param {import("./sites/base.js").Site | null} site the drama's site, null for TikTok's
+ * @param {Record<string, unknown> | null} raw
+ * @returns {unknown}
+ */
+function keptRaw(site, raw) {
+  return site === null ? raw : redactData(site, raw);
+}
+
+/**
+ * The report's entry of a row that did not download (snake_case keys; `raw` as served, untouched —
+ * a site's with no signed value: {@link keptRaw}).
  * @param {EpisodeInput} episode
+ * @param {import("./sites/base.js").Site | null} [site] the drama's site, null for TikTok's
  * @returns {Record<string, unknown>}
  */
-function notDownloadedEntry(episode) {
+function notDownloadedEntry(episode, site = null) {
   const attempts = episode.trace?.attempts ?? [];
   return {
     number: episode.number,
@@ -485,10 +588,10 @@ function notDownloadedEntry(episode) {
     status: episode.status,
     message: episode.message,
     attempted: attempts.some((attempt) => attempt.requested),
-    probable_cause: probableCause(causeRow(episode), episode.trace),
+    probable_cause: probableCause(causeRow(episode, site), episode.trace),
     attempts: attempts.map((attempt) => ({ ...attempt })),
     refreshes: (episode.trace?.refreshes ?? []).map((refresh) => ({ ...refresh, hints: refresh.hints === null ? null : [...refresh.hints] })),
-    raw: episode.raw,
+    raw: keptRaw(site, episode.raw),
   };
 }
 
@@ -563,9 +666,10 @@ function referenceRow(episodes) {
 /**
  * {@link referenceRow} as the report shows it, or null.
  * @param {readonly EpisodeInput[]} episodes
+ * @param {import("./sites/base.js").Site | null} [site] the drama's site, null for TikTok's
  * @returns {Record<string, unknown> | null}
  */
-function referenceEntry(episodes) {
+function referenceEntry(episodes, site = null) {
   const found = referenceRow(episodes);
   if (found === undefined) return null;
   return {
@@ -574,7 +678,7 @@ function referenceEntry(episodes) {
     message: found.message,
     access: found.access,
     lock_hints: [...found.lockHints],
-    raw: found.raw,
+    raw: keptRaw(site, found.raw),
   };
 }
 
@@ -596,10 +700,11 @@ export function buildReport(input) {
   const summary = [];
   const series = input.series.map((run) => {
     const rows = slimRows(run.episodes);
+    const site = siteOfSeries(run.seriesId); // 5.1.0: a site's list entries keep no signed value
     const notDownloaded = rows
       .filter((episode) => !DOWNLOADED_STATUSES.has(episode.status))
       .sort((a, b) => a.number - b.number)
-      .map(notDownloadedEntry);
+      .map((episode) => notDownloadedEntry(episode, site));
     for (const entry of notDownloaded) {
       const line = `${episodeLabel(/** @type {number} */ (entry["number"]))} ${entry["status"]} — ${entry["message"]} — probable cause: ${entry["probable_cause"]}`;
       summary.push(several ? `${run.name ?? run.seriesId}: ${line}` : line);
@@ -615,7 +720,7 @@ export function buildReport(input) {
       listed: run.listed,
       access_counts: run.access === null ? null : { ...run.access },
       not_downloaded: notDownloaded,
-      reference: referenceEntry(rows),
+      reference: referenceEntry(rows, site),
       episodes_digest: run.episodesDigest !== undefined ? run.episodesDigest : (run.listedEpisodes?.map(digestEntry) ?? null),
       listing: run.listing === undefined || run.listing === null ? null : listingSection(run.listing),
     };

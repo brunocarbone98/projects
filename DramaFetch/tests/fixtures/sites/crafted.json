@@ -1,0 +1,260 @@
+[
+  {
+    "site": "dramabox",
+    "file": "dramabox/crafted_locked_with_url.html",
+    "proves": "a locked entry (unlock=false) that carries an mp4 address: still locked, no candidate",
+    "expect": {
+      "locked": [
+        10,
+        11,
+        48
+      ],
+      "free": [
+        1,
+        2,
+        9
+      ]
+    }
+  },
+  {
+    "site": "dramabox",
+    "file": "dramabox/crafted_foreign_host_missing_flag.html",
+    "proves": "episode 1's mp4 is http, episode 2's on another host, episode 9 has no unlock flag: each a guessed lock, never a candidate",
+    "expect": {
+      "guessed": [
+        1,
+        2,
+        9
+      ],
+      "locked": [
+        1,
+        2,
+        9,
+        10,
+        11,
+        48
+      ],
+      "free": []
+    }
+  },
+  {
+    "site": "dramabox",
+    "file": "dramabox/crafted_id_mismatch.html",
+    "proves": "the page names another book than the link (42000026799): refused, nothing listed",
+    "expect": {
+      "error": "another drama's",
+      "link_id": "42000026799"
+    }
+  },
+  {
+    "site": "dramabox",
+    "file": "dramabox/crafted_oddities.html",
+    "proves": "a sourceBookId that differs, an indexStr that disagrees, a second entry numbered 9 (listed later: left out), an entry without index and one without id: said in the warnings, counted as other items",
+    "expect": {
+      "free": [
+        1,
+        2,
+        9
+      ],
+      "locked": [
+        10,
+        11,
+        48
+      ],
+      "items_received": 9,
+      "duplicates": [
+        9
+      ],
+      "skipped": [
+        "no id",
+        "no episode number"
+      ],
+      "index_str_warning": [
+        2
+      ],
+      "source_book_warning": "41000000001"
+    }
+  },
+  {
+    "site": "dramabox",
+    "file": "dramabox/crafted_dollar_slug.html",
+    "proves": "a drama name (bookNameEn) with a `$`, as DramaBox's own names hold (book 42000036865's, linked raw by the site): each free episode keeps its own page — the name written as the site writes it —, so a stale address costs exactly one read of that page and never a failure without a request",
+    "expect": {
+      "locked": [
+        10,
+        11,
+        48
+      ],
+      "free": [
+        1,
+        2,
+        9
+      ],
+      "own_pages": [
+        "https://www.dramabox.com/es/video/42000026799_Prices-Fell-a-Millionfold-5000$-Made-Me-the-Richest-Man/701576076_Episode-1",
+        "https://www.dramabox.com/es/video/42000026799_Prices-Fell-a-Millionfold-5000$-Made-Me-the-Richest-Man/701576077_Episode-2",
+        "https://www.dramabox.com/es/video/42000026799_Prices-Fell-a-Millionfold-5000$-Made-Me-the-Richest-Man/701576084_Episode-9"
+      ]
+    }
+  },
+  {
+    "site": "dramabox",
+    "file": "dramabox/crafted_episode_page_locked.html",
+    "proves": "episode 1's own page says unlock=false while the list said free: the lock wins, no candidate",
+    "expect": {
+      "episode": 1,
+      "record_access": "locked",
+      "candidates": 0
+    }
+  },
+  {
+    "site": "dramabox",
+    "file": "dramabox/crafted_episode_page_expired.html",
+    "proves": "episode 1's own page with an already expired address: refused by the gate, no second fresh read",
+    "expect": {
+      "episode": 1,
+      "gate": "expired",
+      "refresh": true
+    }
+  },
+  {
+    "site": "dramabox",
+    "file": "dramabox/crafted_episode_page_other_current.html",
+    "proves": "episode 1's own page whose `current` names another episode (index 8, episode 9's): no episode's own record — nothing is requested and no further read cures it",
+    "expect": {
+      "episode": 1,
+      "gate": "DramaBox's page for episode 1 does not list it as such",
+      "refresh": false
+    }
+  },
+  {
+    "site": "dramabox",
+    "file": "dramabox/crafted_block_page.html",
+    "proves": "CloudFront's block page (Request blocked): a refusal, the cooldown",
+    "expect": {
+      "refusal": "blocked"
+    }
+  },
+  {
+    "site": "netshort",
+    "file": "netshort/crafted_delisted.html",
+    "proves": "isDelisted true: every episode locked (isDelisted=true), said in a warning",
+    "expect": {
+      "locked": [
+        1,
+        2,
+        9,
+        10,
+        11,
+        52
+      ],
+      "free": []
+    }
+  },
+  {
+    "site": "netshort",
+    "file": "netshort/crafted_flags.html",
+    "proves": "episode 1 locked in the chunk list only (the lock wins), episode 2 without a flag in the chunk list and episode 9 without one in videoEpisodeInfos (guessed locks)",
+    "expect": {
+      "locked": [
+        1,
+        2,
+        9,
+        10,
+        11,
+        52
+      ],
+      "guessed": [
+        2,
+        9
+      ],
+      "free": []
+    }
+  },
+  {
+    "site": "netshort",
+    "file": "netshort/crafted_jsonld_not_free.html",
+    "proves": "the JSON-LD says episode 1 is not free while every flag says free: locked (isAccessibleForFree=false)",
+    "expect": {
+      "locked": [
+        1,
+        10,
+        11,
+        52
+      ],
+      "free": [
+        2,
+        9
+      ]
+    }
+  },
+  {
+    "site": "netshort",
+    "file": "netshort/crafted_id_mismatch.html",
+    "proves": "the page names another short play than the link (2103011204422307841): refused",
+    "expect": {
+      "error": "another drama's",
+      "link_id": "2103011204422307841"
+    }
+  },
+  {
+    "site": "netshort",
+    "file": "netshort/crafted_expired_voucher.html",
+    "proves": "episode 1's voucher expired (auth_key 1700000000): refused by the gate, one fresh read may cure it",
+    "expect": {
+      "episode": 1,
+      "gate": "expired",
+      "refresh": true
+    }
+  },
+  {
+    "site": "netshort",
+    "file": "netshort/crafted_foreign_voucher.html",
+    "proves": "episode 1's voucher on another host: refused by the gate, never requested",
+    "expect": {
+      "episode": 1,
+      "gate": "not on the site's video host",
+      "refresh": false
+    }
+  },
+  {
+    "site": "netshort",
+    "file": "netshort/crafted_neighbour_record.html",
+    "proves": "episode 1's page carries a record whose id is episode 2's: it is no episode's own record, its voucher is never used",
+    "expect": {
+      "free": [
+        1,
+        2,
+        9
+      ],
+      "episode": 1,
+      "gate": "no play address",
+      "refresh": true
+    }
+  },
+  {
+    "site": "netshort",
+    "file": "netshort/crafted_record_locked.html",
+    "proves": "episode 1's own record says isLock=true (the lists say free) and the locked episode 10's list entry carries a voucher: both locked, no candidate",
+    "expect": {
+      "locked": [
+        1,
+        10,
+        11,
+        52
+      ],
+      "free": [
+        2,
+        9
+      ]
+    }
+  },
+  {
+    "site": "netshort",
+    "file": "netshort/crafted_interstitial.html",
+    "proves": "Cloudflare's interstitial (Just a moment..., _cf_chl_opt): a refusal, whatever its status",
+    "expect": {
+      "refusal": "blocked"
+    }
+  }
+]

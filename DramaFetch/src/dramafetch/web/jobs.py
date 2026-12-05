@@ -57,6 +57,8 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from dramafetch.models import (
+    COOKIES_STOP,
+    TIKTOK_SITE,
     Downloader,
     DownloadOptions,
     DownloadResult,
@@ -65,6 +67,8 @@ from dramafetch.models import (
     Series,
     SeriesRef,
     is_guessed_locked,
+    site_of,
+    skips_locked,
 )
 from dramafetch.thumbnails import cover_sidecar
 
@@ -211,10 +215,12 @@ class JobRefused(Exception):  # noqa: N818 - a refusal, not an error of the code
 
 class GuardedDownloader:
     """A ``Downloader`` that calls ``before_network()`` right before every episode that may contact
-    TikTok — anything but a dry run or a locked episode left alone, the downloaders' own no-request
-    skips — and then hands the episode to ``downloader`` (or, when None, to the engine's downloader
-    for ``options.engine``, made on the first episode that needs one). ``close()`` closes the
-    downloader it wraps, the way ``engine.download_series`` closes the one it is given."""
+    TikTok — or a site (5.1.0) — — anything but a dry run or a locked episode left alone, the
+    downloaders' own no-request skips (``models.skips_locked``: a site's locked episode always) —
+    and then hands the episode to ``downloader`` (or, when None, to the engine's downloader for
+    ``options.engine`` — the site engine for a site's episode —, made on the first episode that
+    needs one). ``close()`` closes the downloader it wraps, the way ``engine.download_series``
+    closes the one it is given."""
 
     def __init__(
         self, before_network: Callable[[], None], downloader: Downloader | None = None
@@ -223,12 +229,12 @@ class GuardedDownloader:
         self._downloader = downloader
 
     def download(self, episode: Episode, options: DownloadOptions) -> DownloadResult:
-        if not options.dry_run and not (episode.locked and not options.include_locked):
+        if not options.dry_run and not skips_locked(episode, options.include_locked):
             self._before_network()  # may rest first, and may raise JobRefused
         if self._downloader is None:
             from dramafetch.engine import make_downloader  # lazy: pulls in yt-dlp / Playwright
 
-            self._downloader = make_downloader(options)
+            self._downloader = make_downloader(options, episode.site)
         return self._downloader.download(episode, options)
 
     def close(self) -> None:
@@ -717,20 +723,29 @@ class JobManager:
 
     def _cancel_queued(self, stopped_in: _Job, reason: str) -> None:
         """Cancel every queued job after ``stopped_in`` ended with a stop (the lock is held): none
-        of them makes a request."""
+        of them makes a request — but a malformed cookies file's stop (``models.COOKIES_STOP``)
+        cancels the TikTok jobs only: the file is TikTok's alone, and a DramaBox or NetShort job,
+        which never reads it, stays queued (5.1.0)."""
         name = stopped_in.series_name or stopped_in.series_id
         message = _safe_text(f"{NOT_STARTED_PREFIX}batch stopped in {name} ({reason})")
         now = _now()
-        for job_id in self._queue:
+        kept = [
+            job_id
+            for job_id in self._queue
+            if reason == COOKIES_STOP and site_of(self._jobs[job_id].series_id) != TIKTOK_SITE
+        ]
+        cancelled = [job_id for job_id in self._queue if job_id not in kept]
+        for job_id in cancelled:
             queued = self._jobs[job_id]
             queued.state = CANCELLED
             queued.error = message
             queued.finished_at = now
             queued.series, queued.episodes = None, []
             queued.runner = queued.series_runner = None
-        if self._queue:
-            log.warning("cancelled %d queued job(s): %s", len(self._queue), message)
+        if cancelled:
+            log.warning("cancelled %d queued job(s): %s", len(cancelled), message)
         self._queue.clear()
+        self._queue.extend(kept)
 
     def _refusal(self) -> str | None:
         """The gate's reason to refuse the job about to start (redacted, capped), or ``None``. A

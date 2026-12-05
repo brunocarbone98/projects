@@ -37,10 +37,11 @@ from pathlib import Path
 from typing import Any
 
 from dramafetch.catalog import (
-    UNCERTAIN_TEXT,
+    announces_text,
     count_check,
     missing_numbers,
     other_items_text,
+    uncertain_lead,
 )
 from dramafetch.cooldown import (
     Cooldown,
@@ -66,16 +67,15 @@ from dramafetch.manifest import (
     validate_name_format,
 )
 from dramafetch.models import (
+    COOKIES_STOP,
     DRM_REMEMBERED_MESSAGE,
     MAX_EPISODE_NUMBER,
-    NOT_LISTED_AGAIN_MESSAGE,
-    NOT_LISTED_EARLY_END_MESSAGE,
-    NOT_LISTED_MESSAGE,
-    NOT_LISTED_PREFIX,
     QUALITY_MODES,
     RECHECK_AFTER_S,
     RECHECK_HINT_TAIL,
     THUMBNAIL_MODES,
+    TIKTOK_NAME,
+    TIKTOK_SITE,
     Discovery,
     DiscoveryOptions,
     Downloader,
@@ -85,8 +85,15 @@ from dramafetch.models import (
     Episode,
     Series,
     SeriesRef,
+    folder_tag,
     is_guessed_locked,
+    not_listed_message,
+    not_listed_prefix,
+    site_of,
+    skips_locked,
 )
+from dramafetch.sites import SITES, site_named, source_name
+from dramafetch.sites.base import locked_message
 
 log = logging.getLogger(__name__)
 
@@ -161,8 +168,6 @@ ERROR_KINDS = (
     "empty",
     "not-started",
 )
-#: ``SeriesReport.stopped`` of a series refused before its resolve for a malformed cookies file.
-COOKIES_STOP = "malformed cookies file"
 #: Message of the rows synthesized for a series skipped as complete (and of manifest skips).
 MANIFEST_SKIP_PREFIX = "already downloaded (manifest): "
 #: What the report line of a series skipped as complete adds when locked episodes remain.
@@ -177,26 +182,40 @@ ENDED_EARLY_TEXT = "TikTok's list ended early"
 NOT_ASKED_TEXT = "not asked for"
 
 
+def discovery_for(ref: SeriesRef, options: DiscoveryOptions) -> Discovery:
+    """The discovery of a series: for a drama of another site (5.1.0, ``dramafetch.sites``) the
+    site's own (``sites.discovery.SiteDiscovery``: one page through the standard library),
+    whatever ``options.strategy`` says; for TikTok's, the strategy
+    ``dramafetch.discovery.choose_discovery(options)`` picks (imported lazily: the discovery
+    package pulls in Playwright)."""
+    if ref.site != TIKTOK_SITE:
+        from dramafetch.sites.discovery import SiteDiscovery
+
+        return SiteDiscovery()
+    from dramafetch.discovery import choose_discovery
+
+    return choose_discovery(options)
+
+
 def resolve(
     ref: SeriesRef, options: DiscoveryOptions, discovery: Discovery | None = None
 ) -> Series:
     """Resolve a series reference into its episode list.
 
-    Without an explicit ``discovery`` the strategy comes from
-    ``dramafetch.discovery.choose_discovery(options)`` (imported lazily: the discovery package
-    pulls in Playwright). A :class:`~dramafetch.errors.RateLimitedError` or
+    Without an explicit ``discovery`` it comes from :func:`discovery_for` (TikTok's strategy, or
+    a site's own discovery). A :class:`~dramafetch.errors.RateLimitedError` or
     :class:`~dramafetch.errors.ChallengeError` from the discovery records the global cooldown
-    (source ``"discovery"``) and is re-raised.
+    (source ``"discovery"``; for a site's refusal, the site named: one window for every site) and
+    is re-raised.
     """
     if discovery is None:
-        from dramafetch.discovery import choose_discovery
-
-        discovery = choose_discovery(options)
+        discovery = discovery_for(ref, options)
     try:
         series = discovery.discover(ref, options)
     except (RateLimitedError, ChallengeError) as exc:
-        # TikTok refused the list (HTTP 429, a captcha): nothing contacts it for a while.
-        record_block(str(exc), "discovery")
+        # The list was refused (HTTP 429, a captcha, a site's block page): nothing contacts any
+        # site for a while.
+        record_block(str(exc), "discovery", site=_site_name(ref.series_id))
         raise
     if series.name is None:
         series.name = next((e.series_name for e in series.episodes if e.series_name), None)
@@ -415,30 +434,48 @@ def check_cooldown() -> Cooldown | None:
 def record_block_if_refused(result: DownloadResult, source: str) -> Cooldown | None:
     """Start the global cooldown when ``result`` is a refusal (:data:`BLOCK_STATUSES`: HTTP 403 /
     a captcha, HTTP 429) — ``dramafetch.cooldown.record_block(result.message or status,
-    source)`` — and return it; None for any other result. ``source`` is the engine name."""
+    source)`` — and return it; None for any other result. ``source`` is the engine name; a site
+    episode's refusal (5.1.0) names its site in the cooldown (one window for every site)."""
     if result.status not in BLOCK_STATUSES:
         return None
-    return record_block(result.message or result.status.value, source=source)
+    return record_block(
+        result.message or result.status.value,
+        source=source,
+        site=_site_name(result.episode.series_id),
+    )
 
 
-def make_downloader(options: DownloadOptions) -> Downloader:
-    """The downloader for ``options.engine``.
+def _site_name(series_id: str) -> str | None:
+    """The name of a site's series (5.1.0) for the cooldown, None for TikTok's."""
+    site = site_named(site_of(series_id))
+    return site.name if site is not None else None
+
+
+def make_downloader(options: DownloadOptions, site: str = TIKTOK_SITE) -> Downloader:
+    """The downloader for ``options.engine`` — or, for a series of another ``site`` (5.1.0), the
+    site engine whatever ``options.engine`` names.
 
     ``"yt-dlp"`` -> :class:`~dramafetch.downloader.YtDlpDownloader` (one page load plus the media
     per episode); ``"browser"`` -> ``dramafetch.downloader_browser.BrowserDownloader``, imported
     lazily because it pulls in Playwright (it fetches the play URLs the episode list already
-    carries, inside one browser session). Anything else raises ValueError.
+    carries, inside one browser session). A site's series (DramaBox, NetShort) ->
+    ``dramafetch.downloader_site.SiteDownloader`` (the standard library only). Anything else
+    raises ValueError.
     """
     name = (options.engine or "").strip().lower()
+    if name not in ENGINES:
+        raise ValueError(
+            f"unknown download engine {options.engine!r}: expected one of {', '.join(ENGINES)}"
+        )
+    if site != TIKTOK_SITE:
+        from dramafetch.downloader_site import SiteDownloader
+
+        return SiteDownloader()
     if name == "yt-dlp":
         return YtDlpDownloader()
-    if name == "browser":
-        from dramafetch.downloader_browser import BrowserDownloader  # lazy: pulls in Playwright
+    from dramafetch.downloader_browser import BrowserDownloader  # lazy: pulls in Playwright
 
-        return BrowserDownloader()
-    raise ValueError(
-        f"unknown download engine {options.engine!r}: expected one of {', '.join(ENGINES)}"
-    )
+    return BrowserDownloader()
 
 
 def close_downloader(downloader: Downloader) -> None:
@@ -610,11 +647,12 @@ def download_series(
     ones keep their skips. ``on_stop(summary)`` is then called once with the short reason
     (``"episode 2 failed-rate-limited"``, ``"3 consecutive failures"``, ``"cooldown until
     14:32"``) — also when the streak is reached on the last episode, where no row is left to mark.
-    Every result is recorded in the manifest and passed to ``on_result``. A cookies file yt-dlp
-    would complain about (see :func:`dramafetch.downloader.cookies_file_problem`) is checked once
-    up front: every episode that would have needed the network is FAILED with that message, with
-    no pauses and no failure counted. Whatever happens, a downloader with a ``close()`` is closed
-    at the end.
+    Every result is recorded in the manifest and passed to ``on_result``. For a TikTok series, a
+    cookies file yt-dlp would complain about (see
+    :func:`dramafetch.downloader.cookies_file_problem`) is checked once up front: every episode
+    that would have needed the network is FAILED with that message, with no pauses and no failure
+    counted. A DramaBox or NetShort series never reads the file (5.1.0: its engine sends no
+    cookie). Whatever happens, a downloader with a ``close()`` is closed at the end.
     """
     validate_download_options(options)
     target_dir = series_dir(options.out_dir, series)
@@ -622,13 +660,20 @@ def download_series(
     if manifest is None:
         manifest = Manifest.load(manifest_path(target_dir), series.series_id, series.name)
     if downloader is None:
-        downloader = make_downloader(options)
+        downloader = make_downloader(options, series.site)
     if rng is None:
         rng = random.Random()
     if pacing is None:
         pacing = PacingState()
     episode_options = replace(options, out_dir=target_dir, series_name=series.display_name)
-    cookie_problem = None if options.dry_run else cookies_file_problem(options.cookies_file)
+    # where a refusal was met, in the cooldown: the engine for TikTok, the site for a site's drama
+    block_source = options.engine if series.site == TIKTOK_SITE else series.site
+    # the cookies file is TikTok's alone: a site's drama never reads it (5.1.0)
+    cookie_problem = (
+        None
+        if options.dry_run or series.site != TIKTOK_SITE
+        else cookies_file_problem(options.cookies_file)
+    )
     ordered = sorted(episodes, key=lambda episode: episode.number)
     results: list[DownloadResult] = []
 
@@ -658,6 +703,11 @@ def download_series(
             if not options.include_locked and manifest.drm_protected(episode.number):
                 # an earlier run found it encrypted: no request, no pause, nothing counted
                 emit(_drm_memory_skip(episode))
+                continue
+            if episode.site != TIKTOK_SITE and skips_locked(episode, options.include_locked):
+                # 5.1.0: a site's locked episode never reaches a downloader, --include-locked or
+                # not — no request, no pause, nothing counted
+                emit(_site_locked_skip(episode, options))
                 continue
             needs_network = _needs_network(episode, episode_options)
             if needs_network and cookie_problem is not None:
@@ -692,7 +742,7 @@ def download_series(
             if result.status in _STOP_STATUSES:
                 summary = f"episode {episode.number} {result.status.value}"
                 reason = f"{summary}: {result.message}" if result.message else summary
-                record_block_if_refused(result, options.engine)
+                record_block_if_refused(result, block_source)
                 stop(ordered[index + 1 :], result.status, reason, summary)
                 break
             if result.status in _COUNTED_FAILURES:
@@ -721,9 +771,10 @@ def validate_download_options(options: DownloadOptions) -> None:
 
 
 def _needs_network(episode: Episode, options: DownloadOptions) -> bool:
-    """Whether a downloader would contact TikTok for this episode (both engines share the skip
-    rules: locked unless ``include_locked``, dry run, an existing complete file)."""
-    if episode.locked and not options.include_locked:
+    """Whether a downloader would contact TikTok — or a site — for this episode (every engine
+    shares the skip rules: locked unless ``include_locked`` — a site's locked episode always,
+    ``models.skips_locked`` —, dry run, an existing complete file)."""
+    if skips_locked(episode, options.include_locked):
         return False
     if options.dry_run:
         return False
@@ -737,6 +788,17 @@ def _manifest_skip(episode: Episode, done_path: Path) -> DownloadResult:
         path=done_path,
         message=f"{MANIFEST_SKIP_PREFIX}{done_path.name}",
     )
+
+
+def _site_locked_skip(episode: Episode, options: DownloadOptions) -> DownloadResult:
+    """``skipped-locked`` for a locked episode of a site DramaFetch reads besides TikTok (5.1.0):
+    the site's words (``sites.base.locked_message``), saying under ``--include-locked`` that
+    DramaFetch never asks the site for it."""
+    site = site_named(episode.site)
+    if site is None:
+        return locked_result(episode)
+    message = locked_message(site, episode, include_locked=options.include_locked)
+    return DownloadResult(episode=episode, status=DownloadStatus.SKIPPED_LOCKED, message=message)
 
 
 def _drm_memory_skip(episode: Episode) -> DownloadResult:
@@ -766,7 +828,7 @@ def _stopped_result(
         return _manifest_skip(episode, done_path)
     if not options.include_locked and manifest.drm_protected(episode.number):
         return _drm_memory_skip(episode)
-    if episode.locked and not options.include_locked:
+    if skips_locked(episode, options.include_locked):
         return locked_result(episode)
     existing = (
         None if options.overwrite else existing_episode_file(options.out_dir, episode, options)
@@ -803,6 +865,7 @@ def episode_to_dict(episode: Episode) -> dict[str, Any]:
         "number": episode.number,
         "item_id": episode.item_id,
         "title": episode.title,
+        "site": episode.site,
         "series_id": episode.series_id,
         "series_name": episode.series_name,
         "author": episode.author,
@@ -821,9 +884,12 @@ def episode_to_dict(episode: Episode) -> dict[str, Any]:
 
 
 def series_to_dict(series: Series) -> dict[str, Any]:
-    """JSON-friendly view of a series, episodes ascending."""
+    """JSON-friendly view of a series, episodes ascending; ``site`` and ``site_name`` (5.1.0) say
+    whose drama it is (``tiktok`` / ``TikTok``, ``dramabox`` / ``DramaBox``…)."""
     return {
         "series_id": series.series_id,
+        "site": series.site,
+        "site_name": source_name(series.series_id),
         "name": series.name,
         "total_hint": series.total_hint,
         "warnings": list(series.warnings),
@@ -1091,12 +1157,20 @@ def report_rows(
     return [*results, *extra]
 
 
+#: What the row of an episode a list lacks starts with, for every list DramaFetch reads: TikTok's
+#: and (5.1.0) each site's — ``not in TikTok's list``, ``not in DramaBox's list``, ….
+NOT_LISTED_PREFIXES = tuple(
+    not_listed_prefix(source) for source in (TIKTOK_NAME, *(site.name for site in SITES.values()))
+)
+
+
 def is_not_listed(result: DownloadResult) -> bool:
-    """Whether ``result`` is the row of an episode TikTok's list lacks (:func:`not_listed_results`,
-    3.0.1): ``failed-unavailable`` with a message that starts with ``not in TikTok's list`` — made
-    without a request."""
+    """Whether ``result`` is the row of an episode its list lacks (:func:`not_listed_results`,
+    3.0.1): ``failed-unavailable`` with a message that starts with ``not in TikTok's list`` — or
+    (5.1.0) a site's ``not in DramaBox's list``, :data:`NOT_LISTED_PREFIXES` — made without a
+    request."""
     return result.status is DownloadStatus.FAILED_UNAVAILABLE and result.message.startswith(
-        NOT_LISTED_PREFIX
+        NOT_LISTED_PREFIXES
     )
 
 
@@ -1117,20 +1191,20 @@ def not_listed_results(
     :data:`~dramafetch.models.NOT_LISTED_AGAIN_MESSAGE` for ``again`` (a selection's wanted number
     its fresh list lacks), else :data:`~dramafetch.models.NOT_LISTED_EARLY_END_MESSAGE` for a
     number past the highest one listed when the listing ended early (``Series.early_end``), else
-    :data:`~dramafetch.models.NOT_LISTED_MESSAGE`. The row's episode has the number, the series' id
-    and name, and nothing else (no item id: TikTok's list named none). :func:`series_report` counts
-    such a row as missing from the list (a gap), not as a failed download."""
+    :data:`~dramafetch.models.NOT_LISTED_MESSAGE` — and names whose list it is (5.1.0: ``not in
+    DramaBox's list this time`` for a site's drama, ``models.not_listed_message``). The row's
+    episode has the number, the series' id and name, and nothing else (no item id: the list named
+    none). :func:`series_report` counts such a row as missing from the list (a gap), not as a
+    failed download."""
     listed = set(series.numbers)
     last = max(listed, default=0)
+    source = source_name(series.series_id)
     wanted = sorted({n for n in numbers if 0 < n <= MAX_EPISODE_NUMBER and n not in listed})
     rows: list[DownloadResult] = []
     for number in wanted[:MAX_NOT_LISTED_ROWS]:
-        if again:
-            message = NOT_LISTED_AGAIN_MESSAGE
-        elif series.early_end is not None and number > last:
-            message = NOT_LISTED_EARLY_END_MESSAGE
-        else:
-            message = NOT_LISTED_MESSAGE
+        message = not_listed_message(
+            source, again=again, early_end=series.early_end is not None and number > last
+        )
         episode = Episode(
             number=number,
             item_id="",
@@ -1201,6 +1275,8 @@ def report_line(report: SeriesReport) -> str:
     locked (4) (checked 2 h ago) — unlocked more in the TikTok app since? --recheck looks
     again``)."""
     locked = f"{report.locked} locked ({_numbers_text(report.locked_numbers)})"
+    # whose list it is (5.1.0): TikTok's, or a site's (DramaBox, NetShort)
+    source = source_name(report.series_id)
     if report.skipped_complete:
         noun = "episode" if report.on_disk == 1 else "episodes"
         line = f"complete, nothing to do: {report.on_disk} {noun} already on disk"
@@ -1208,7 +1284,8 @@ def report_line(report: SeriesReport) -> str:
             line += f", {locked}"
         if report.checked_ago_s is not None:
             line += f" (checked {_ago(report.checked_ago_s)})"
-        if report.locked:
+        if report.locked and source == TIKTOK_NAME:
+            # a site's locked episodes are not downloaded even once unlocked (5.1.0): no hint
             line += f" — {RECHECK_HINT}"
         return line
     have = report.done + report.on_disk
@@ -1245,25 +1322,26 @@ def report_line(report: SeriesReport) -> str:
         details.append(f"{rest} not downloaded")
     groups = [", ".join(details)] if details else []
     if report.guessed_locked:
-        groups.append(_not_asked_text(report.guessed_locked_numbers))
+        groups.append(_not_asked_text(report.guessed_locked_numbers, source))
     if report.ended_early:
         holes = [number for number in report.gaps if number < report.last_listed]
         unreceived = [number for number in report.gaps if number > report.last_listed]
+        ended = _ended_early_text(source)
         if holes:
-            groups.append(_missing_text(holes))
+            groups.append(_missing_text(holes, source))
         if unreceived:
             noun = "episode" if len(unreceived) == 1 else "episodes"
-            groups.append(f"{ENDED_EARLY_TEXT}: {noun} {_numbers_text(unreceived)} not received")
+            groups.append(f"{ended}: {noun} {_numbers_text(unreceived)} not received")
         elif report.last_listed > 0:
-            groups.append(f"{ENDED_EARLY_TEXT} after episode {report.last_listed}")
+            groups.append(f"{ended} after episode {report.last_listed}")
         else:
-            groups.append(ENDED_EARLY_TEXT)
+            groups.append(ended)
     elif report.gaps:
-        groups.append(_missing_text(list(report.gaps)))
+        groups.append(_missing_text(list(report.gaps), source))
     if report.uncertain and report.total_hint:
-        groups.append(_uncertain_text(report.total_hint, report.listed, report.other_items))
+        groups.append(_uncertain_text(report.total_hint, report.listed, report.other_items, source))
     if report.total_hint and report.listed > report.total_hint:
-        groups.append(f"TikTok announces {report.total_hint} episodes, {report.listed} listed")
+        groups.append(announces_text(report.total_hint, report.listed, source))
     if report.listed == 0:
         groups.append("no episodes listed")
     if report.stopped:
@@ -1274,33 +1352,40 @@ def report_line(report: SeriesReport) -> str:
     return line
 
 
-def _not_asked_text(numbers: tuple[int, ...]) -> str:
+def _not_asked_text(numbers: tuple[int, ...], source: str = TIKTOK_NAME) -> str:
     """``1 free episode not asked for (17): TikTok's list made it look locked`` / ``2 free episodes
     not asked for (3, 17): TikTok's list made them look locked`` (3.0.1, :data:`NOT_ASKED_TEXT`):
-    the free episodes DramaFetch's own rules guessed were locked."""
+    the free episodes DramaFetch's own rules guessed were locked (5.1.0: ``source`` names whose
+    list it is)."""
     one = len(numbers) == 1
     noun = "episode" if one else "episodes"
     return (
         f"{len(numbers)} free {noun} {NOT_ASKED_TEXT} ({_numbers_text(numbers)}): "
-        f"TikTok's list made {'it' if one else 'them'} look locked"
+        f"{source}'s list made {'it' if one else 'them'} look locked"
     )
 
 
-def _uncertain_text(total: int, listed: int, other: int) -> str:
+def _uncertain_text(total: int, listed: int, other: int, source: str = TIKTOK_NAME) -> str:
     """``TikTok's list may be incomplete: TikTok counts 66 episodes, 65 listed and 1 other item (a
     trailer or a highlight)`` (3.0.1, ``catalog.UNCERTAIN_TEXT``): an uncertain list, in a report
-    line."""
+    line (5.1.0: ``source`` names whose list it is)."""
     noun = "episode" if total == 1 else "episodes"
     return (
-        f"{UNCERTAIN_TEXT}: TikTok counts {total} {noun}, {listed} listed and "
+        f"{uncertain_lead(source)}: {source} counts {total} {noun}, {listed} listed and "
         f"{other_items_text(other)}"
     )
 
 
-def _missing_text(numbers: list[int]) -> str:
-    """``episode 17 missing from TikTok's list`` / ``episodes 5, 6 missing from TikTok's list``."""
+def _missing_text(numbers: list[int], source: str = TIKTOK_NAME) -> str:
+    """``episode 17 missing from TikTok's list`` / ``episodes 5, 6 missing from TikTok's list``
+    (5.1.0: ``source`` names whose list it is)."""
     noun = "episode" if len(numbers) == 1 else "episodes"
-    return f"{noun} {_numbers_text(numbers)} missing from TikTok's list"
+    return f"{noun} {_numbers_text(numbers)} missing from {source}'s list"
+
+
+def _ended_early_text(source: str = TIKTOK_NAME) -> str:
+    """:data:`ENDED_EARLY_TEXT` for TikTok's list, ``DramaBox's list ended early`` for a site's."""
+    return f"{source}'s list ended early"
 
 
 def report_to_dict(report: SeriesReport) -> dict[str, Any]:
@@ -1380,12 +1465,13 @@ class SeriesRun:
 
 def find_series_dir(out_dir: Path, series_id: str) -> Path | None:
     """The directory of ``out_dir`` holding a series' files: the child whose name ends with
-    ``" [<series_id>]"`` (``iterdir`` and ``str.endswith``, never a glob: ``[`` is special in
+    ``" [<series_id>]"`` — ``" [dramabox-42000026799]"`` for a site's drama (5.1.0,
+    ``models.folder_tag``) — (``iterdir`` and ``str.endswith``, never a glob: ``[`` is special in
     globs and series names contain it) and that holds a ``dramafetch.json`` for that id. When a
     renamed series left several, the one whose manifest was written last wins. Read-only: no
     directory is created, no manifest moved; None when there is none (or ``out_dir`` is missing).
     """
-    suffix = f" [{series_id}]"
+    suffix = f" [{folder_tag(series_id)}]"
     best: tuple[float, str, Path] | None = None
     try:
         children = sorted(out_dir.iterdir())
@@ -1621,10 +1707,11 @@ def run_series(
        ``wall_clock()`` and every file it counted is still on disk -> its rows rebuilt from the
        manifest (``skipped-exists``, ``already downloaded (manifest): <file>``), passed to
        ``on_result``, ``report.skipped_complete``, no request. Anything missing -> step 3.
-       Then, unless it is a dry run, a cookies file every download would refuse
-       (:func:`~dramafetch.downloader.cookies_file_problem`: malformed lines yt-dlp would print)
-       -> ``error`` = that problem, ``error_kind`` ``"cookies"``, ``stop``, exit 2, no request —
-       not one list load per series for downloads that cannot happen.
+       Then, for a TikTok series and unless it is a dry run, a cookies file every download would
+       refuse (:func:`~dramafetch.downloader.cookies_file_problem`: malformed lines yt-dlp would
+       print) -> ``error`` = that problem, ``error_kind`` ``"cookies"``, ``stop``, exit 2, no
+       request — not one list load per series for downloads that cannot happen. A DramaBox or
+       NetShort series never reads the file (5.1.0).
     3. ``before_network()`` (:func:`run_batch` rests there), the cooldown asked again, then
        :func:`resolve` (which records a refusal as the cooldown). A discovery error -> ``error``,
        ``stop``, exit 3 (login), 4 (captcha, anything else) or 5 (HTTP 429). Zero episodes listed
@@ -1657,8 +1744,10 @@ def run_series(
                 for result in run.results:
                     on_result(result)
             return run
-    if not download_options.dry_run and (
-        problem := cookies_file_problem(download_options.cookies_file)
+    if (
+        not download_options.dry_run
+        and ref.site == TIKTOK_SITE  # the cookies file is TikTok's alone (5.1.0)
+        and (problem := cookies_file_problem(download_options.cookies_file))
     ):
         return SeriesRun(
             ref=ref,
@@ -1816,7 +1905,10 @@ def run_batch(
     contact TikTok, and a series that makes no request (skipped as complete, a cooldown), need no
     rest. One :class:`PacingState` spans the batch, so the long break spans series. After a run
     with ``stop``, every remaining series gets ``error`` = :func:`not_started_message`, the same
-    exit code, no stop and NO request. ``on_series_start(index, total, ref)`` and
+    exit code, no stop and NO request — but a malformed cookies file's stop
+    (:data:`COOKIES_STOP`) holds back the batch's TikTok series only: the file is TikTok's alone,
+    and a DramaBox or NetShort series, which never reads it, runs as it would without it (5.1.0).
+    ``on_series_start(index, total, ref)`` and
     ``on_series_done(index, total, run)`` (1-based) frame every series, the not started ones
     included; ``on_start`` / ``on_result`` / ``on_pause`` are passed to each :func:`run_series`.
     ``episodes_spec`` applies to every series (the CLI allows it with one series only). With
@@ -1836,7 +1928,9 @@ def run_batch(
     for index, ref in enumerate(refs, start=1):
         if on_series_start is not None:
             on_series_start(index, total, ref)
-        if stopping is not None:
+        if stopping is not None and (
+            stopping.report.stopped != COOKIES_STOP or ref.site == TIKTOK_SITE
+        ):
             run = _not_started(ref, stopping)
         else:
             rest = (
@@ -1850,9 +1944,8 @@ def run_batch(
             if total > 1 and discovery_options.dump_dir is not None:
                 # --dump-raw: each series' payloads in their own folder (fixed file names, so one
                 # shared folder would mix and overwrite the series of the batch)
-                series_discovery = replace(
-                    discovery_options, dump_dir=discovery_options.dump_dir / ref.series_id
-                )
+                dump_dir = discovery_options.dump_dir / folder_tag(ref.series_id)
+                series_discovery = replace(discovery_options, dump_dir=dump_dir)
             run = run_series(
                 ref,
                 series_discovery,

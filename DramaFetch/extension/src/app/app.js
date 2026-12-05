@@ -65,6 +65,7 @@ import {
   reportToDict,
 } from "../lib/report.js";
 import { readState } from "../lib/state.js";
+import { isSiteSeries, sourceName } from "../lib/sites/index.js";
 import { parseSeriesList, seriesPageUrl } from "../lib/urls.js";
 import {
   PageAlerts,
@@ -79,6 +80,7 @@ import {
   stoppedRetryAlert,
 } from "./alerts.js";
 import { DiscoveryError, closeLeftoverDiscoveryTab, discoverSeries } from "./discovery.js";
+import { discoverSite, siteNetwork } from "./sitediscovery.js";
 import { DownloadsView, Downloader, applyRefererRule, oneLine, saveFile } from "./downloader.js";
 import { initPageRedirects } from "./redirects.js";
 import {
@@ -644,14 +646,22 @@ export function buildEngine(job, jobRecord) {
   if (test.activateAfterS !== undefined) discoveryOptions.activateAfterS = test.activateAfterS;
   if (test.detailGraceS !== undefined) discoveryOptions.detailGraceS = test.detailGraceS;
   if (test.pageDelayS !== undefined) discoveryOptions.pageDelayS = test.pageDelayS;
+  // 5.1.0: DramaBox's and NetShort's pages and media, read from this page (no tab); the test copy
+  // may point their origins at the fake sites server
+  const siteNet = siteNetwork({ siteBaseUrls: test.siteBaseUrls ?? null });
   /** the place of the batch's series that runs now (`onSeriesStart`): begun once its list came */
   let current = 0;
-  /** A listing contacts TikTok from its first request to its last: noted at both ends. */
+  /** A listing contacts TikTok — or a site — from its first request to its last: noted at both ends. */
   const discover = async (/** @type {SeriesRef} */ ref) => {
     await noteContact(job);
     // that save refused (or one before it): not one request of the listing
     if (app.unsaved !== null) throw new StorageRefusedError(app.unsaved);
     try {
+      if (isSiteSeries(ref)) {
+        // a site's drama: its ONE page, by the link it was queued from (a retry names only its id)
+        const full = ref.slug === undefined ? refOfSeries(ref.seriesId) : ref;
+        return await discoverSite(full, { net: siteNet, rng: defaultRng, sleep, pageDelayS: discoveryOptions.pageDelayS });
+      }
       return await discoverSeries(ref, discoveryOptions);
     } finally {
       await noteContact(job);
@@ -667,6 +677,10 @@ export function buildEngine(job, jobRecord) {
     hostPatterns: chrome.runtime.getManifest().host_permissions ?? [],
     view,
     rediscover: discover,
+    siteNet,
+    sleep,
+    rng: defaultRng,
+    pageDelayS: discoveryOptions.pageDelayS,
     onStatus: (text) => {
       $("progress-activity").textContent = text;
     },
@@ -872,12 +886,14 @@ function statusClass(status, guessed = false) {
  * @param {string} message the result's message (a row the run stopped before reads “stopped”)
  * @param {boolean} [guessed] the row of a free episode DramaFetch only guessed was locked (3.0.1,
  *   `report.isGuessedLocked`): “not downloaded (free)”, failure-coloured
+ * @param {string} [source] whose episode it is (5.1.0: `TikTok`, `DramaBox`, `NetShort`): a refusal
+ *   names that site (“blocked by DramaBox”)
  * @returns {HTMLElement}
  */
-function statusBadge(status, message, guessed = false) {
+function statusBadge(status, message, guessed = false, source = undefined) {
   return el("span", {
     className: `badge ${statusClass(status, guessed)}`,
-    text: statusLabel(status, { lang: shown.lang, message, guessed }),
+    text: statusLabel(status, { lang: shown.lang, message, guessed, source }),
     title: status,
     attrs: guessed ? { "data-status": status, "data-guessed": "1" } : { "data-status": status },
   });
@@ -1302,7 +1318,7 @@ function episodeRow(seriesId, row, className) {
   if (row.guessed === true) attrs["data-guessed"] = "1";
   return el("tr", { className, attrs }, [
     el("td", { text: episodeLabel(row.number) }),
-    el("td", {}, [statusBadge(row.status, row.message, row.guessed === true)]),
+    el("td", {}, [statusBadge(row.status, row.message, row.guessed === true, sourceName(seriesId))]),
     el("td", { className: "message", text: shownText(row.message) }),
   ]);
 }
@@ -1510,6 +1526,25 @@ function withNumbers(target, numbers) {
 }
 
 /**
+ * The site dramas (5.1.0: DramaBox, NetShort) this page queued, by series id, as their links named
+ * them: a retry lists a drama again from the link it was pasted from — its locale and its name in
+ * the address, which a site's pages are built from (`<site>:<id>` alone names no page). Kept while
+ * the page lives, as the **Done** list and the alerts it retries are.
+ * @type {Map<string, SeriesRef>}
+ */
+const siteRefs = new Map();
+
+/**
+ * The reference a job of `seriesId` lists the drama with: TikTok's id as it is, or a site's drama
+ * by the link this page queued it from ({@link siteRefs}).
+ * @param {string} seriesId
+ * @returns {SeriesRef}
+ */
+export function refOfSeries(seriesId) {
+  return siteRefs.get(seriesId) ?? { kind: "series", seriesId, episodeHint: null, sourceUrl: seriesId };
+}
+
+/**
  * What a retry queues for the records of a finished job: the series with at least one episode
  * that did not download, in the order of the series, each with those episodes' numbers,
  * ascending and de-duplicated. (Exported for the unit tests, which cannot run a job.)
@@ -1547,7 +1582,7 @@ export function retryJobs(targets) {
     const jobOf = (numbers) => ({
       kind: "selection",
       label: t("jobRetry", [numbers.length, target.name ?? seriesId]),
-      refs: [{ kind: "series", seriesId, episodeHint: null, sourceUrl: seriesId }],
+      refs: [refOfSeries(seriesId)],
       numbers,
       includeLocked: false,
       recheck: false,
@@ -4214,6 +4249,7 @@ function parsedLinks(text, offset = 0) {
  * @returns {{queued: SeriesRef[], already: SeriesRef[]} | null}
  */
 function queueDownload(refs, options) {
+  for (const ref of refs) if (isSiteSeries(ref) && ref.slug !== undefined) siteRefs.set(ref.seriesId, ref); // what a retry lists it from
   const pending = pendingDownloads();
   const queued = refs.filter((ref) => !pending.has(ref.seriesId));
   const already = refs.filter((ref) => pending.has(ref.seriesId));
@@ -4481,6 +4517,8 @@ async function refreshCooldown() {
     banner.hidden = true;
   } else {
     banner.hidden = false;
+    // 5.1.0: a site's refusal names that site, and the wait keeps every site waiting
+    $("cooldown-title").textContent = app.cooldown.site ? t("cooldownTitleSite", [app.cooldown.site]) : t("cooldownTitle");
     $("cooldown-text").textContent = shownText(cooldownMessage(app.cooldown, { now: now() }));
   }
   tickCooldown();
@@ -4504,7 +4542,7 @@ function tickCooldown() {
     void refreshCooldown();
     return;
   }
-  $("cooldown-left").textContent = t("cooldownLeft", [formatDuration(left)]);
+  $("cooldown-left").textContent = t(app.cooldown.site ? "cooldownLeftSite" : "cooldownLeft", [formatDuration(left)]);
   if (now() - app.cooldownLookedAt >= COOLDOWN_LOOK_S) {
     app.cooldownLookedAt = now();
     void lookAgainAtCooldown();

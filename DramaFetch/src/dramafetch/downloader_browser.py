@@ -47,11 +47,9 @@ Cookie values and signed URLs never reach messages or logs: messages carry host 
 from __future__ import annotations
 
 import logging
-import re
 import time
 from collections.abc import Callable
 from contextlib import ExitStack
-from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
@@ -69,20 +67,32 @@ from dramafetch.downloader import (
     existing_file_result,
     locked_result,
     sanitize_error,
-    served_short,
 )
 from dramafetch.errors import (
     ChallengeError,
     DramaFetchError,
     LoginRequiredError,
     RateLimitedError,
-    ThumbnailError,
+)
+from dramafetch.fetched import (
+    MAX_COVER_GETS,
+    MAX_GETS_PER_EPISODE,
+    MIN_VIDEO_BYTES,
+    Attempt,
+    aborted_attempt,
+    body_outcome,
+    body_problem,
+    content_length,
+    cover_body_note,
+    cover_status_note,
+    failure_of,
+    status_outcome,
+    transfer_aborted,
+    write_atomically,
 )
 from dramafetch.manifest import episode_stem
-from dramafetch.media import INCOMPLETE_PREFIX, drm_problem_in, quarantine_note, verify_video
 from dramafetch.models import (
     DRM_MARK,
-    SHORT_MARK,
     DiscoveryOptions,
     DownloadOptions,
     DownloadResult,
@@ -90,65 +100,38 @@ from dramafetch.models import (
     Episode,
     SeriesRef,
 )
-from dramafetch.thumbnails import (
-    MAX_COVER_BYTES,
-    MIN_IMAGE_BYTES,
-    embed_cover,
-    extension_for,
-    format_size,
-    image_kind,
-    image_problem,
-)
+from dramafetch.thumbnails import MAX_COVER_BYTES, MIN_IMAGE_BYTES
 
 if TYPE_CHECKING:
     from playwright.sync_api import APIResponse, Browser, BrowserContext
 
 log = logging.getLogger(__name__)
 
-#: A real episode is megabytes; anything under this is an error page, not a video.
-MIN_VIDEO_BYTES = 64 * 1024
+# The body handling lives in ``fetched`` since 5.1.0 (the site engine applies it too). These names
+# stay here, where the browser engine's tests read and replace them: ``MAX_COVER_BYTES`` and
+# ``_write_atomically`` are looked up in this module each time an episode is downloaded.
+__all__ = [
+    "MAX_COVER_BYTES",
+    "MAX_COVER_GETS",
+    "MAX_GETS_PER_EPISODE",
+    "MIN_IMAGE_BYTES",
+    "MIN_VIDEO_BYTES",
+    "BrowserDownloader",
+]
+_content_length = content_length
+_transfer_aborted = transfer_aborted
+_body_problem = body_problem
+_write_atomically = write_atomically
 #: A play URL that expires within this many seconds is treated as expired (the download takes time).
 EXPIRY_MARGIN_S = 60
 REQUEST_TIMEOUT_MS = 120_000
 MAX_REDIRECTS = 5
-#: Media requests one episode may cost, over its listed URLs and the fresh list together: a locked
-#: or region-restricted episode must not turn into a burst of requests against every mirror.
-MAX_GETS_PER_EPISODE = 4
-#: Cover (thumbnail) requests per episode, on top of the media budget: the one URL the episode
-#: list names, after the video is on disk; never a retry, never a second candidate.
-MAX_COVER_GETS = 1
 #: How long the in-session refresh waits for the episode list (the discovery default is 45 s too).
 REFRESH_TIMEOUT_S = 45.0
 UNAVAILABLE_MESSAGE = "no playable stream: locked, region-restricted or not logged in"
 RATE_LIMIT_MESSAGE = (
     "rate limited (HTTP 429) by the video server: wait 30-60 minutes before trying again"
 )
-_MIB = 1024 * 1024
-#: Answers that mean "not this URL" (expired signature, gone, not for this account): try the next
-#: candidate, then a fresh list; everything else non-200 is an outright failure.
-_DENIED_STATUSES = frozenset({403, 404, 410})
-_VIDEO_CONTENT_TYPES = ("video/", "application/octet-stream")
-_MP4_MAGIC = b"ftyp"
-#: How Playwright's request API words a transfer the server ended before the announced body was
-#: complete (Node checks the ``Content-Length`` itself and gives up: ``aborted``), plus the
-#: wordings other stacks use for the same thing. A timeout or a refused connection is not one.
-_ABORTED_RE = re.compile(
-    r"\baborted\b|socket hang up|econnreset|content[- ]length mismatch|premature", re.IGNORECASE
-)
-#: ``Content-Encoding`` values under which ``Content-Length`` is the length of the body itself.
-#: Under any other (``gzip``, ``br``, ``deflate``) it is the encoded stream's, while Playwright's
-#: request API hands over the DECODED body, so the two are not compared (TikTok's video CDN serves
-#: identity-encoded MP4s; a transfer of an encoded body cut short still fails: Node reports it).
-_IDENTITY_ENCODINGS = frozenset({"", "identity"})
-
-
-@dataclass(frozen=True)
-class _Attempt:
-    """Why one candidate URL did not yield a video (token-free, fit for a message)."""
-
-    reason: str
-    unavailable: bool  # denied status or a non-video body → FAILED_UNAVAILABLE, else FAILED
-    incomplete: bool = False  # a truncated transfer → FAILED "download looks incomplete or wrong"
 
 
 class BrowserDownloader:
@@ -283,21 +266,7 @@ class BrowserDownloader:
                 if result is not None:
                     return result
                 last = retried or last
-        if last.unavailable:
-            return DownloadResult(
-                episode=episode,
-                status=DownloadStatus.FAILED_UNAVAILABLE,
-                message=f"{UNAVAILABLE_MESSAGE} ({last.reason})",
-            )
-        if last.incomplete:
-            return DownloadResult(
-                episode=episode,
-                status=DownloadStatus.FAILED,
-                message=f"{INCOMPLETE_PREFIX}{last.reason}",
-            )
-        return DownloadResult(
-            episode=episode, status=DownloadStatus.FAILED, message=f"download failed: {last.reason}"
-        )
+        return failure_of(episode, last, UNAVAILABLE_MESSAGE)
 
     def _try_candidates(
         self,
@@ -307,7 +276,7 @@ class BrowserDownloader:
         candidates: list[str],
         target: Path,
         tried: set[str],
-    ) -> tuple[DownloadResult | None, _Attempt | None]:
+    ) -> tuple[DownloadResult | None, Attempt | None]:
         """GET the candidates in order, within the episode's budget of :data:`MAX_GETS_PER_EPISODE`
         requests (``tried`` holds every URL requested so far), until one yields a video that passes
         the verification (DONE) or the server rate-limits (FAILED_RATE_LIMITED). A denied status or
@@ -325,7 +294,7 @@ class BrowserDownloader:
         Otherwise return why the last one was no good.
         """
         headers = {"Referer": options.base_url.rstrip("/") + "/", "Accept": "*/*"}
-        last: _Attempt | None = None
+        last: Attempt | None = None
         for url in candidates:
             if len(tried) >= MAX_GETS_PER_EPISODE:
                 log.debug(
@@ -345,98 +314,41 @@ class BrowserDownloader:
                 if not _transfer_aborted(exc):
                     raise
                 log.debug("episode %s: transfer from %s aborted: %s", episode.number, host, exc)
-                last = _Attempt(
-                    f"truncated body (the transfer was cut short) from {host}", False, True
-                )
+                last = aborted_attempt(host)
                 break  # the network, not this URL: no next mirror, no fresh list
             try:
-                status = response.status
-                if status == 429:
-                    log.debug("episode %s: HTTP 429 from %s", episode.number, host)
-                    return (
-                        DownloadResult(
-                            episode=episode,
-                            status=DownloadStatus.FAILED_RATE_LIMITED,
-                            message=RATE_LIMIT_MESSAGE,
-                        ),
-                        None,
-                    )
-                if status != 200:
-                    log.debug("episode %s: HTTP %s from %s", episode.number, status, host)
-                    last = _Attempt(f"HTTP {status} from {host}", status in _DENIED_STATUSES)
-                    if status in _DENIED_STATUSES:
-                        continue
-                    break  # the server failing, not this URL: no next mirror, no fresh list
-                body = response.body()
-                content_type = response.headers.get("content-type", "")
-                announced = _content_length(response.headers)
+                outcome = status_outcome(
+                    episode,
+                    response.status,
+                    host,
+                    rate_limit_message=RATE_LIMIT_MESSAGE,
+                    logger=log,
+                )
+                if outcome is None:
+                    body = response.body()
+                    content_type = response.headers.get("content-type", "")
+                    announced = _content_length(response.headers)
             finally:
                 _dispose(response)
-            if announced is not None and announced != len(body):
-                log.debug(
-                    "episode %s: %d of %d announced bytes from %s",
-                    episode.number,
-                    len(body),
+            if outcome is None:
+                outcome = body_outcome(
+                    episode,
+                    options,
+                    target,
+                    body,
+                    content_type,
                     announced,
                     host,
+                    expected_duration_s=episode.duration_s,
+                    write=_write_atomically,
+                    logger=log,
                 )
-                last = _Attempt(
-                    f"truncated body ({len(body)} of {announced} bytes) from {host}", False, True
-                )
-                break  # the network, not this URL: no next mirror, no fresh list
-            problem = _body_problem(body, content_type)
-            if problem is not None:
-                log.debug("episode %s: %s from %s", episode.number, problem, host)
-                last = _Attempt(f"{problem} from {host}", True)
-                continue
-            encrypted = drm_problem_in(body)  # always, whatever options.verify says
-            if encrypted is not None:
-                # Every mirror and every fresh list serve the same encrypted file: no next URL,
-                # no refresh, nothing written, no cover. DramaFetch never keeps encrypted media.
-                log.debug("episode %s: encrypted media from %s, not written", episode.number, host)
-                return (
-                    DownloadResult(
-                        episode=episode,
-                        status=DownloadStatus.FAILED_UNAVAILABLE,
-                        message=encrypted,
-                    ),
-                    None,
-                )
-            _write_atomically(target, body)
-            if options.verify:
-                failure = verify_video(target, episode.duration_s)
-                if failure is not None:
-                    served = served_short(failure, len(body), episode.raw)
-                    if served is not None:
-                        note = quarantine_note(target, mark=SHORT_MARK)
-                        log.debug("episode %s: %s (%s)", episode.number, served, note)
-                        return (
-                            DownloadResult(
-                                episode=episode,
-                                status=DownloadStatus.FAILED_UNAVAILABLE,
-                                message=f"{served} ({note})",
-                            ),
-                            None,
-                        )
-                    note = quarantine_note(target)
-                    log.debug("episode %s: %s (%s)", episode.number, failure, note)
-                    return (
-                        DownloadResult(
-                            episode=episode,
-                            status=DownloadStatus.FAILED,
-                            message=f"{INCOMPLETE_PREFIX}{failure} ({note})",
-                        ),
-                        None,
-                    )
-            return (
-                DownloadResult(
-                    episode=episode,
-                    status=DownloadStatus.DONE,
-                    path=target,
-                    message=f"saved {target.name} ({len(body) / _MIB:.1f} MiB)",
-                ),
-                None,
-            )
+            if isinstance(outcome, DownloadResult):
+                return outcome, None
+            last = outcome
+            if outcome.unavailable:
+                continue  # a denied status or a non-video body: the next URL
+            break  # the server failing, or a truncated transfer: no next mirror, no fresh list
         return None, last
 
     def _dry_run_message(self, episode: Episode, options: DownloadOptions) -> str:
@@ -456,7 +368,7 @@ class BrowserDownloader:
 
     def _thumbnail(self, episode: Episode, options: DownloadOptions, video: Path) -> str:
         """Fetch the episode cover and embed it into ``video`` and/or save it next to it as
-        ``<stem>.<jpg|png|webp>``, as ``options.thumbnail`` says (see :func:`_keep_cover`).
+        ``<stem>.<jpg|png|webp>``, as ``options.thumbnail`` says (see ``fetched.keep_cover``).
 
         Called once the video is on disk, and only when ``options.thumbnails`` and the episode
         list named a cover. Exactly one request (:data:`MAX_COVER_GETS`), outside the media budget
@@ -481,32 +393,24 @@ class BrowserDownloader:
                 url, headers=headers, max_redirects=MAX_REDIRECTS, timeout=REQUEST_TIMEOUT_MS
             )
             try:
-                status = response.status
-                if status == 429:
-                    log.warning(
-                        "episode %s: HTTP 429 for the cover from %s; the video came through, so "
-                        "the run goes on",
-                        episode.number,
-                        host,
-                    )
-                    return f"; cover: HTTP 429 from {host}"
-                if status != 200:
-                    log.debug("episode %s: cover HTTP %s from %s", episode.number, status, host)
-                    return f"; cover: HTTP {status} from {host}"
+                note = cover_status_note(episode.number, response.status, host, logger=log)
+                if note is not None:
+                    return note
                 body = response.body()
                 content_type = response.headers.get("content-type", "")
             finally:
                 _dispose(response)
-            kind = image_kind(body, content_type)
-            if kind is None or len(body) < MIN_IMAGE_BYTES:
-                problem = image_problem(body, content_type)
-                log.debug("episode %s: cover %s from %s", episode.number, problem, host)
-                return f"; cover: {problem} from {host}"
-            if len(body) > MAX_COVER_BYTES:
-                size = format_size(len(body))
-                log.debug("episode %s: cover of %s from %s not kept", episode.number, size, host)
-                return "; cover: too large, not kept"
-            return _keep_cover(video, body, kind, options)
+            return cover_body_note(
+                episode.number,
+                body,
+                content_type,
+                host,
+                video,
+                options,
+                max_bytes=MAX_COVER_BYTES,
+                write=_write_atomically,
+                logger=log,
+            )
         except Exception as exc:
             reason = _one_line(exc)
             log.debug("episode %s: cover from %s failed: %s", episode.number, host, reason)
@@ -689,79 +593,6 @@ def _default_factory() -> Callable[[], Any]:
             "playwright is not installed: pip install playwright && playwright install chromium"
         ) from exc
     return sync_playwright
-
-
-def _content_length(headers: dict[str, str]) -> int | None:
-    """The numeric ``Content-Length`` a response announced for the body as handed over: None when
-    absent, not a number, or when a ``Content-Encoding`` other than identity transformed the body
-    (see :data:`_IDENTITY_ENCODINGS`: the header then counts the encoded stream, which Node checks
-    itself, while ``body()`` is the decoded one — the two cannot be compared)."""
-    if headers.get("content-encoding", "").strip().lower() not in _IDENTITY_ENCODINGS:
-        return None
-    value = headers.get("content-length", "").strip()
-    return int(value) if value.isdigit() else None
-
-
-def _transfer_aborted(exc: BaseException) -> bool:
-    """Whether a request failed because the server ended the transfer before the announced body
-    was complete (see :data:`_ABORTED_RE`): the one request error that means "truncated", which
-    fails the episode at once instead of propagating as a generic failure."""
-    lines = [line for line in str(exc).splitlines() if line.strip()]
-    return _ABORTED_RE.search(lines[0]) is not None if lines else False
-
-
-def _body_problem(body: bytes, content_type: str) -> str | None:
-    """Why a 200 answer is not a video: too small, or neither a video content type nor MP4 bytes."""
-    kind = content_type.split(";")[0].strip().lower() or "an untyped body"
-    if len(body) < MIN_VIDEO_BYTES:
-        return f"{format_size(len(body))} of {kind} instead of a video"
-    if not kind.startswith(_VIDEO_CONTENT_TYPES) and _MP4_MAGIC not in body[:32]:
-        return f"{kind} instead of a video"
-    return None
-
-
-def _keep_cover(video: Path, body: bytes, kind: str, options: DownloadOptions) -> str:
-    """Embed the cover ``body`` (an image of ``kind``, see
-    :func:`~dramafetch.thumbnails.image_kind`) into ``video`` and/or save it next to it as
-    ``<stem>.<jpg|png|webp>``, per ``options.thumbnail``; the suffix for the DONE message.
-
-    ``file`` saves the sidecar: ``" + cover file"``. ``embed`` and ``both`` call
-    :func:`~dramafetch.thumbnails.embed_cover` (the video is copied, never edited in place):
-    ``" + cover embedded"``, with ``both`` ``" + cover embedded + file"``. A WEBP cannot live in a
-    ``covr`` atom and an embed that fails (:class:`~dramafetch.errors.ThumbnailError`: not an MP4,
-    mutagen missing or failing) is no reason to lose the cover: it is saved as the sidecar instead,
-    whatever the mode, and the message says ``"; cover: webp cannot be embedded; saved as file"``
-    or ``"; cover: could not embed (<reason>); saved as file"``.
-    """
-    sidecar = video.with_suffix(extension_for(kind))
-    if not options.embed_cover:
-        _write_atomically(sidecar, body)
-        return " + cover file"
-    if kind == "webp":
-        _write_atomically(sidecar, body)
-        return "; cover: webp cannot be embedded; saved as file"
-    try:
-        embed_cover(video, body)
-    except ThumbnailError as exc:
-        log.debug("cover of %s not embedded: %s", video.name, exc)
-        _write_atomically(sidecar, body)
-        return f"; cover: could not embed ({exc}); saved as file"
-    if options.keep_cover_file:
-        _write_atomically(sidecar, body)
-        return " + cover embedded + file"
-    return " + cover embedded"
-
-
-def _write_atomically(target: Path, body: bytes) -> None:
-    """Write ``<target>.part`` and rename it over ``target``; nothing partial is left behind."""
-    target.parent.mkdir(parents=True, exist_ok=True)
-    part = target.with_name(target.name + ".part")
-    try:
-        part.write_bytes(body)
-        part.replace(target)
-    except BaseException:
-        part.unlink(missing_ok=True)
-        raise
 
 
 def _dispose(response: APIResponse) -> None:
