@@ -7,8 +7,8 @@ Routes::
                                     browser's automatic request needs no token)
     POST /api/session  {"token"}    -> 204 + the session cookie, or 401 (needs no token itself)
     POST /api/resolve  {"url", "refresh"?}  -> the series and its episodes (each with its
-                                    cover_url and on_disk) plus "on_disk_count", "from_cache" and
-                                    "resolved_at" (epoch seconds)
+                                    cover_url — TikTok's only: a site's is null — and on_disk) plus
+                                    "on_disk_count", "from_cache" and "resolved_at" (epoch seconds)
     POST /api/download {"url", "episodes", "include_locked"} -> 202 {"job_id": ...}
     POST /api/batch    {"urls": [...], "include_locked"?} -> 202 {"batch_id", "jobs": [{"job_id",
                                     "series_id"}], "dropped": [...]}: one job per series, nothing
@@ -112,9 +112,12 @@ from dramafetch.errors import (
     DiscoveryError,
     LoginRequiredError,
     RateLimitedError,
+    SiteBlockedError,
+    SiteRateLimitedError,
     UnsupportedUrlError,
 )
 from dramafetch.models import (
+    TIKTOK_SITE,
     Discovery,
     DiscoveryOptions,
     Downloader,
@@ -222,6 +225,16 @@ CHALLENGE_HINT = (
 )
 RATE_LIMIT_HINT = (
     "TikTok is rate-limiting this address: wait 30-60 minutes before resolving or downloading "
+    "again, and never run two instances at once"
+)
+#: 5.1.0: the hints of a refusal by a site DramaFetch reads besides TikTok (DramaBox, NetShort):
+#: a block page or a human check is never solved, and there is no browser window to solve it in.
+SITE_CHALLENGE_HINT = (
+    "{site} answered with a block page or a human check, which also starts the 30-minute "
+    "cooldown: DramaFetch never solves it; try again once the cooldown has ended"
+)
+SITE_RATE_LIMIT_HINT = (
+    "{site} is rate-limiting this address: wait 30-60 minutes before resolving or downloading "
     "again, and never run two instances at once"
 )
 VIDEO_URL_MESSAGE = (
@@ -407,9 +420,9 @@ class _CachedDiscovery:
                 raise JobRefused(cooldown_message(cooldown))
             discovery = app.discovery
             if discovery is None:
-                from dramafetch.discovery import choose_discovery  # lazy: pulls in Playwright
+                from dramafetch.engine import discovery_for  # lazy: pulls in yt-dlp / Playwright
 
-                discovery = choose_discovery(options)
+                discovery = discovery_for(ref, options)  # a site's own for a site's drama
             series = discovery.discover(ref, options)
             app.series_cache.put(ref.series_id, series, session)
         return series
@@ -518,13 +531,23 @@ def series_to_dict(series: Series, out_dir: Path) -> dict[str, Any]:
     ``unlocked`` — paid, playable with the user's own session — or ``locked``), ``paid``, ``drm``,
     ``locked`` and ``lock_hints`` (the badges), ``on_disk`` — the manifest of the folder a download
     of it would use, ``series_dir``, says it is on disk (see :func:`on_disk_numbers`) — and
-    ``on_disk_count`` for the whole list."""
+    ``on_disk_count`` for the whole list. ``cover_url`` is TikTok's only: the page loads every
+    cover it is given, which for a DramaBox or NetShort drama would have the user's browser ask the
+    site's image host for every listed episode's cover — a locked one's included, all at once,
+    outside the pacing, with the browser's cookies for that host (5.1.0: no site gets any of
+    these) —; a site's episodes reach the page with ``cover_url`` null, and each free one's cover
+    is fetched once, after its video, into its file."""
     from dramafetch.manifest import series_dir  # lazy: sibling module, engine side
+    from dramafetch.sites import source_name  # lazy: sibling package
 
     on_disk = on_disk_numbers(out_dir, series.series_id, series_dir(out_dir, series))
     episodes = sorted(series.episodes, key=lambda episode: episode.number)
+    tiktok = series.site == TIKTOK_SITE
     return {
         "series_id": series.series_id,
+        # 5.1.0: whose drama it is — "tiktok" / "TikTok", "dramabox" / "DramaBox", …
+        "site": series.site,
+        "site_name": source_name(series.series_id),
         "name": series.name,
         "display_name": series.display_name,
         "total_hint": series.total_hint,
@@ -543,7 +566,7 @@ def series_to_dict(series: Series, out_dir: Path) -> dict[str, Any]:
                 "locked": episode.locked,
                 "lock_hints": list(episode.lock_hints),
                 "page_url": episode.page_url,
-                "cover_url": episode.cover_url,
+                "cover_url": episode.cover_url if tiktok else None,
                 "on_disk": episode.number in on_disk,
             }
             for episode in episodes
@@ -983,6 +1006,20 @@ class _Handler(BaseHTTPRequestHandler):
         except LoginRequiredError as exc:
             raise HttpError(
                 HTTPStatus.UNAUTHORIZED, str(exc), kind=type(exc).__name__, hint=LOGIN_HINT
+            ) from exc
+        except SiteBlockedError as exc:
+            raise HttpError(
+                HTTPStatus.SERVICE_UNAVAILABLE,
+                str(exc),
+                kind="ChallengeError",
+                hint=SITE_CHALLENGE_HINT.format(site=exc.site),
+            ) from exc
+        except SiteRateLimitedError as exc:
+            raise HttpError(
+                HTTPStatus.TOO_MANY_REQUESTS,
+                str(exc),
+                kind="RateLimitedError",
+                hint=SITE_RATE_LIMIT_HINT.format(site=exc.site),
             ) from exc
         except ChallengeError as exc:
             raise HttpError(

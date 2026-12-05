@@ -70,6 +70,11 @@ import { RedirectTracker, fetchFollowing } from "../src/app/redirects.js";
 import { STORAGE_REFUSED_PREFIX, StopRequested, resolve, storageRefusedReason } from "../src/app/engine.js";
 import { FAVORITES_CHALLENGE_MESSAGE, FAVORITES_RATE_LIMIT_MESSAGE } from "../src/app/favorites.js";
 import { settingsProblem, DEFAULT_SETTINGS } from "../src/app/storage.js";
+import * as siteBase from "../src/lib/sites/base.js";
+import * as dramabox from "../src/lib/sites/dramabox.js";
+import * as netshort from "../src/lib/sites/netshort.js";
+import { SITES, parseSiteUrl } from "../src/lib/sites/index.js";
+import { SiteNetError, siteNetwork } from "../src/app/sitediscovery.js";
 
 /** @param {string} relative @returns {URL} */
 const file = (relative) => new URL(`../${relative}`, import.meta.url);
@@ -447,7 +452,18 @@ function cooldownTexts() {
 
 /** Every exported text of lib/messages.js (the URL, the default name format and a regex class aside). */
 function messageConstants() {
-  const notTexts = new Set(["TIKTOK_BASE_URL", "DEFAULT_NAME_FORMAT", "PY_SPACE", "SHORT_MARK"]); // the mark names a file, never a text shown
+  // the mark names a file, never a text shown; 5.1.0's site key parts and TikTok's name in the
+  // site texts are identifiers, never a text of their own
+  const notTexts = new Set([
+    "TIKTOK_BASE_URL",
+    "DEFAULT_NAME_FORMAT",
+    "PY_SPACE",
+    "SHORT_MARK",
+    "TIKTOK_SITE",
+    "TIKTOK_NAME",
+    "SITE_KEY_SEPARATOR",
+    "FOLDER_TAG_SEPARATOR",
+  ]);
   return Object.entries(messages)
     .filter(([name, value]) => typeof value === "string" && !notTexts.has(name))
     .map(([, value]) => /** @type {string} */ (value));
@@ -1192,6 +1208,22 @@ test("3.0.1: the episodes missing from TikTok's list read in Spanish — the ear
   assert.equal(statusLabel("failed", { lang: "en", message: messages.NOT_LISTED_MESSAGE }), "failed");
   assert.equal(statusLabel("failed-unavailable", { lang: "en", message: `stopped: ${messages.NOT_LISTED_MESSAGE}` }), "stopped");
   assert.equal(statusLabel("failed-unavailable", { lang: "en", message: messages.UNAVAILABLE_MESSAGE }), "unavailable");
+  // 5.1.0: a DramaBox or NetShort drama's rows name that site's list — in Spanish too, with the badge
+  for (const [text, spanish] of /** @type {const} */ ([
+    ["not in DramaBox's list", "no está en la lista de DramaBox"],
+    ["not in DramaBox's list: it ended early", "no está en la lista de DramaBox: terminó antes de tiempo"],
+    ["not in NetShort's list this time", "esta vez no está en la lista de NetShort"],
+    [`stopped: not in NetShort's list`, "detenido: no está en la lista de NetShort"],
+  ])) {
+    assert.equal(es(text), spanish);
+    assert.equal(en(text), text);
+    assertSpanish(text);
+  }
+  for (const message of ["not in DramaBox's list", "not in NetShort's list: it ended early", "not in DramaBox's list this time"]) {
+    assert.equal(statusLabel("failed-unavailable", { lang: "en", message }), "missing from the list", message);
+    assert.equal(statusLabel("failed-unavailable", { lang: "es", message }), "falta en la lista", message);
+  }
+  assert.equal(statusLabel("failed-unavailable", { lang: "en", message: "not in Example's list" }), "unavailable"); // no site of DramaFetch's
 });
 
 test("3.0.1 (§9): the free episodes DramaFetch did not ask for read in Spanish — the report line's group, one or several, beside the other groups —, their badge “not downloaded (free)”, the numbers kept", () => {
@@ -1229,4 +1261,293 @@ test("3.0.1 (§9): the free episodes DramaFetch did not ask for read in Spanish 
   assert.equal(statusLabel("done", { lang: "en", guessed: true }), "downloaded"); // only for that status
   // the row's own message (`looks locked: …`) reads as before
   assert.equal(es(lockedResult(one[2]).message), "parece bloqueado: reproduce 2 s de 3 s");
+});
+
+// ------------------------------------------------------------------- DramaBox and NetShort (5.1.0)
+
+/** What a site's texts carry as data: the sites' names, hosts, ids, their pages' own flags and words. */
+const SITE_DATA = [
+  "DramaBox",
+  "NetShort",
+  "www.dramabox.com",
+  "hwvideoseo.dramaboxdb.com",
+  "cfcdn.netshort.com",
+  "netshort.com",
+  "42000026799",
+  "2103011204422307841",
+  "unlock=false",
+  "isLock=true",
+  "isAccessibleForFree=false",
+  "isDelisted=true",
+  "isLock",
+  "unlock",
+  "short play",
+  "Failed to fetch",
+];
+/** English words of the sites' templates no Spanish text may keep outside its data. */
+const SITE_ENGLISH_WORDS = [
+  ...ENGLISH_WORDS,
+  "watch it",
+  "never asks",
+  "refused",
+  "answered",
+  "rate limited",
+  "rate-limiting",
+  "wait 30",
+  "page",
+  "served",
+  "could not",
+  "redirected",
+  "nothing was requested",
+  "not followed",
+  "usable",
+  "expired",
+  "expires",
+  "image host",
+  "video server",
+  "holds no",
+  "another",
+  "delisted",
+  "unknown",
+  "address",
+  "any site",
+  "'s list",
+];
+
+/**
+ * Assert that a site's `text` reads in Spanish — no English template word outside its data, its data
+ * byte for byte — and stays as it is in English.
+ * @param {string} text
+ */
+function assertSiteSpanish(text) {
+  const spanish = es(text);
+  assert.notEqual(spanish, text, `${text}: not translated`);
+  assert.equal(en(text), text, `${text}: the English changed`);
+  // URLs, reprs and the paths of a link example (`…/episode/<nombre>-<id>`) are data too
+  let bare = withoutData(spanish).replace(/\S*\/(?:episode|video)\/\S*/g, " ");
+  for (const data of SITE_DATA) bare = bare.split(data).join(" ");
+  bare = bare.toLowerCase();
+  for (const word of SITE_ENGLISH_WORDS) assert.ok(!bare.includes(word), `${text}: "${word}" left in ${JSON.stringify(spanish)}`);
+  for (const data of SITE_DATA) if (text.includes(data)) assert.ok(spanish.includes(data), `${text}: the data ${data} changed in ${JSON.stringify(spanish)}`);
+}
+
+/** @param {string} name @returns {string} a fixture page of `tests/fixtures/sites` */
+const sitePage = (name) => readFileSync(new URL(`../../tests/fixtures/sites/${name}`, import.meta.url), "utf8");
+
+/**
+ * The message of what `act` throws.
+ * @param {() => unknown} act
+ * @returns {string}
+ */
+function thrown(act) {
+  try {
+    act();
+  } catch (error) {
+    return error instanceof Error ? error.message : String(error);
+  }
+  assert.fail("nothing was thrown");
+}
+
+/**
+ * Every text DramaBox's and NetShort's drama can put on screen, made by the real functions:
+ * the gate's refusals, the downloader's site texts, a page's refusals, the locked rows (each kind of
+ * hint, with and without “Also ask for locked episodes…”), the listing's errors and warnings, a
+ * report line naming the site's list, the cooldown a site's refusal starts, the link problems.
+ * @returns {Promise<string[]>}
+ */
+async function siteTexts() {
+  const now = 1_800_000_000;
+  /** @type {string[]} */
+  const texts = [];
+  for (const site of Object.values(SITES)) {
+    const host = /** @type {string} */ (site.mediaHosts[0]);
+    for (const gate of [
+      siteBase.GATE_LOCKED,
+      siteBase.GATE_NO_URL,
+      siteBase.GATE_NOT_HTTPS,
+      siteBase.GATE_FOREIGN_HOST,
+      siteBase.GATE_NOT_OWN_RECORD,
+      siteBase.GATE_NO_EXPIRY,
+      siteBase.GATE_EXPIRED,
+      siteBase.GATE_EXPIRES_SOON,
+    ]) {
+      // `downloader.siteRefused`: `… in its own page` once that page was read
+      texts.push(siteBase.noUsableUrlText(site, gate), `${siteBase.noUsableUrlText(site, gate)} in its own page`);
+    }
+    texts.push(
+      `${siteBase.unavailableText(site)} (HTTP 403 from ${host})`,
+      siteBase.lockedInRecordText(site, ["unlock=false"]),
+      siteBase.lockedInRecordText(site, []),
+      siteBase.mediaRateLimitedText(site),
+      siteBase.pageStatusText(site, 404),
+      siteBase.rateLimitedText(site),
+      siteBase.refusedText(site, 403),
+      siteBase.blockPageText(site),
+      `saved ${FILE_01} (1.2 MiB)${siteBase.coverHostText(site)}`,
+      `episode 3 ${messages.FAILED_BLOCKED}: ${siteBase.refusedText(site, 403)}`,
+      `episode 3 ${messages.FAILED_RATE_LIMITED}: ${siteBase.mediaRateLimitedText(site)}`,
+      // the downloader's own (`downloader.downloadFromSite`, `readSiteRecord`) and the discovery's
+      `${site.name} cannot be reached from here; nothing was requested`,
+      `${site.name}'s page of the episode is unknown; nothing was requested`,
+      `${site.name} answered HTTP 500 for the drama page`,
+      `could not read ${site.name}'s drama page: could not reach ${host}: Failed to fetch`,
+    );
+    for (const lock of [
+      { lockHints: ["unlock=false"], guessedLock: false },
+      { lockHints: ["isLock=true", "isAccessibleForFree=false"], guessedLock: false },
+      { lockHints: [dramabox.UNKNOWN_HINT], guessedLock: true },
+      { lockHints: [netshort.UNKNOWN_HINT], guessedLock: true },
+      { lockHints: [dramabox.FOREIGN_HINT], guessedLock: false },
+      { lockHints: [NO_PLAY_ADDRESS], guessedLock: false },
+      { lockHints: [], guessedLock: false },
+    ]) {
+      texts.push(siteBase.lockedMessage(site, lock), siteBase.lockedMessage(site, lock, { includeLocked: true }));
+    }
+    texts.push(
+      ...catalogWarnings([], 48, { source: site.name, skipped: [{ reason: SKIP_NO_ID, itemId: null }, { reason: SKIP_NO_NUMBER, itemId: "17" }], itemsReceived: 2 }),
+      uncertainText(48, 47, 1, site.name),
+    );
+    const { cooldown } = makeCooldown(siteBase.refusedText(site, 403), "discovery", { now, site: site.name });
+    texts.push(cooldownMessage(cooldown, { now: now + 125 }));
+    // a report line of a site's drama: its own list named, a guessed lock, a hole, the count
+    const seriesId = `${site.key}:42000026799`;
+    /** @param {number} number @param {"free" | "locked"} [access] @param {boolean} [guessedLock] */
+    const ep = (number, access = "free", guessedLock = false) =>
+      makeEpisode({
+        number,
+        itemId: `4200${number}`,
+        title: `Capitulo ${number}`,
+        seriesId,
+        seriesName: SERIES_NAME,
+        durationS: 60,
+        access,
+        guessedLock,
+        lockHints: access === "locked" ? [guessedLock ? dramabox.UNKNOWN_HINT : "unlock=false"] : [],
+        coverUrl: null,
+        raw: {},
+      });
+    const listed = [ep(1), ep(3), ep(4, "locked", true), ep(5, "locked")];
+    const results = [row(ep(1), "done"), row(ep(3), "failed", "x"), siteRow(site, ep(4, "locked", true)), siteRow(site, ep(5, "locked"))];
+    texts.push(reportLine(seriesReport({ seriesId, name: SERIES_NAME, episodes: listed, totalHint: 6, warnings: [] }, results)));
+  }
+  // the listing's errors and warnings (the real adapters over the fixtures and crafted pages)
+  const dbRef = /** @type {import("../src/lib/urls.js").SeriesRef} */ (parseSiteUrl("https://www.dramabox.com/drama/42000026799/x"));
+  const nsRef = /** @type {import("../src/lib/urls.js").SeriesRef} */ (parseSiteUrl("https://netshort.com/full-episodes/x-2103011204422307841"));
+  const answer = (/** @type {string} */ text) => ({ status: 200, url: "https://www.dramabox.com/", text });
+  texts.push(
+    thrown(() => dramabox.parseListing(dbRef, answer("<html></html>"))),
+    thrown(() => netshort.parseListing(nsRef, answer("<html></html>"))),
+    thrown(() => dramabox.parseListing(dbRef, answer(sitePage("dramabox/dramabox_drama_page_stale_expired.html")))),
+    thrown(() => dramabox.parseListing(dbRef, answer(sitePage("dramabox/dramaboxdb_movie_page.html")))),
+    netshort.parseListing(nsRef, answer(sitePage("netshort/crafted_delisted.html"))).warnings[0] ?? "",
+    // DramaBox's own oddities: another book served, a number written otherwise, a duplicate
+    ...dramabox.parseListing(dbRef, answer(sitePage("dramabox/crafted_oddities.html"))).warnings,
+  );
+  const nsSeries = netshort.parseListing(nsRef, answer(sitePage("netshort/episode_ep1.html")));
+  const other = /** @type {import("../src/lib/urls.js").SeriesRef} */ (parseSiteUrl("https://netshort.com/full-episodes/x-2103011204422307842"));
+  texts.push(thrown(() => netshort.parseListing(other, answer(sitePage("netshort/episode_ep1.html")))));
+  const second = /** @type {import("../src/lib/catalog.js").Episode} */ (nsSeries.episodes.find((episode) => episode.number === 2));
+  texts.push(/** @type {string} */ (netshort.parseEpisode(second, answer("<html></html>")).problem));
+  // the link problems (urls.parseInput)
+  for (const link of ["https://www.dramabox.com/", "https://netshort.com/search?q=amor"]) texts.push(thrown(() => parseInput(link)));
+  // the sites' network (app/sitediscovery.js)
+  const failing = siteNetwork({
+    fetch: async () => {
+      throw new TypeError("Failed to fetch");
+    },
+    redirects: null,
+  });
+  for (const read of [
+    () => failing.readPage("https://www.dramabox.com/drama/1"),
+    () => failing.fetchMedia(`https://hwvideoseo.dramaboxdb.com/v.mp4`, "*/*"),
+    () => failing.readPage("https://www.dramabox.com/drama/1/..\\..\\server_api\\honey"), // never asked
+  ]) {
+    await assert.rejects(read(), (error) => {
+      assert.ok(error instanceof SiteNetError);
+      texts.push(error.message);
+      return true;
+    });
+  }
+  texts.push(
+    "the page is larger than DramaFetch reads",
+    "www.dramabox.com redirected more than once; not followed",
+    "www.dramabox.com redirected to another site (dramabox.com); not followed",
+    "www.dramabox.com is not in the test origin map; nothing was requested",
+    `download failed: hwvideoseo.dramaboxdb.com announced 999999999 bytes, more than DramaFetch reads`,
+    `saved ${FILE_01} (1 MiB); cover: cfcdn.netshort.com sent more than DramaFetch reads`,
+  );
+  return texts;
+}
+
+/**
+ * The row of a site's locked episode, made without a request (`report.lockedResult`).
+ * @param {import("../src/lib/sites/base.js").Site} site
+ * @param {import("../src/lib/catalog.js").Episode} ep
+ */
+const siteRow = (site, ep) => row(ep, "skipped-locked", siteBase.lockedMessage(site, ep));
+
+test("5.1.0: every text of a DramaBox or NetShort drama reads in Spanish — the site's name, hosts, ids, page flags and links kept —, made by the real functions; English unchanged", async () => {
+  const texts = await siteTexts();
+  assert.ok(texts.length > 100, String(texts.length));
+  for (const text of texts) assertSiteSpanish(text);
+});
+
+test("5.1.0: the sites' texts in Spanish, word for word: a locked row never half translated, the gate's reasons, the cooldown that keeps every site waiting, the site's list in a report line", () => {
+  const box = dramabox.SITE;
+  const net = netshort.SITE;
+  assert.equal(es(siteBase.lockedMessage(box, { lockHints: ["unlock=false"], guessedLock: false })), "parece bloqueado: unlock=false — míralo en la app de DramaBox");
+  assert.equal(
+    es(siteBase.lockedMessage(net, { lockHints: [netshort.UNKNOWN_HINT], guessedLock: true }, { includeLocked: true })),
+    "parece bloqueado: isLock desconocido; DramaFetch nunca le pide a NetShort un episodio bloqueado",
+  );
+  assert.equal(
+    es(`${siteBase.noUsableUrlText(box, siteBase.GATE_EXPIRES_SOON)} in its own page`),
+    "DramaBox no dio ninguna dirección de reproducción utilizable (caduca en menos de 30 minutos) en su propia página",
+  );
+  assert.equal(es(siteBase.refusedText(net, 503)), "NetShort rechazó la página (HTTP 503): espera de 30 a 60 minutos antes de volver a intentarlo");
+  assert.equal(
+    es(`episode 3 ${messages.FAILED_BLOCKED}: ${siteBase.blockPageText(box)}`),
+    "episodio 3 (bloqueado por DramaBox): DramaBox respondió con una página de bloqueo o una verificación humana, que DramaFetch nunca " +
+      "resuelve: espera de 30 a 60 minutos antes de volver a intentarlo",
+  );
+  const { cooldown } = makeCooldown(siteBase.rateLimitedText(box), "discovery", { now: 1_800_000_000, site: box.name });
+  assert.match(
+    es(cooldownMessage(cooldown, { now: 1_800_000_000 })),
+    /^DramaBox rechazó una solicitud a las \d{2}:\d{2} \(DramaBox está limitando las solicitudes de esta dirección \(HTTP 429\): espera de 30 a 60 minutos antes de volver a intentarlo\); DramaFetch espera hasta las \d{2}:\d{2} \(faltan 30 min\) antes de volver a contactar a ningún sitio — la extensión no tiene forma de levantarla antes de tiempo$/,
+  );
+  assert.equal(
+    es("incomplete: 1 of 6 — 1 failed (3); episodes 2, 6 missing from NetShort's list; NetShort announces 6 episodes, 4 listed"),
+    "incompleta: 1 de 6 — 1 fallido (3); faltan los episodios 2, 6 en la lista de NetShort; NetShort anuncia 6 episodios, 4 listados",
+  );
+  assert.equal(es(netshort.DELISTED_WARNING), "NetShort indica que este drama fue retirado: no se puede descargar ninguno de sus episodios");
+  // TikTok's read as before
+  assert.equal(es("episode 2 failed-blocked"), "episodio 2 (bloqueado por TikTok)");
+  assert.equal(es("TikTok announces 30 episodes, 1 listed"), "TikTok anuncia 30 episodios, 1 listado");
+  // what no rule knows passes through whole, never half translated: an unknown gate reason, an
+  // unknown site, a cooldown whose two names disagree, an unknown link example
+  for (const odd of [
+    "DramaBox gave no usable play address (an odd reason)",
+    "ReelShort gave no usable play address (expired)",
+    "looks locked: x — watch it in the ReelShort app",
+    "DramaBox refused a request at 08:00 (x); DramaFetch waits until 08:30 (30 min left) before contacting TikTok again — y",
+    "TikTok refused a request at 08:00 (x); DramaFetch waits until 08:30 (30 min left) before contacting any site again — y",
+    "Not a DramaBox drama link: 'x'. Expected something else.",
+  ]) {
+    assert.equal(es(odd), odd.startsWith("looks locked") ? "parece bloqueado: x — watch it in the ReelShort app" : odd);
+    assert.equal(en(odd), odd);
+  }
+});
+
+test("5.1.0: a refusal by a site names that site in its status label — blocked by DramaBox, limitado por NetShort —; TikTok's and any other name read as before", () => {
+  assert.equal(statusLabel("failed-blocked", { lang: "en", source: "DramaBox" }), "blocked by DramaBox");
+  assert.equal(statusLabel("failed-blocked", { lang: "es", source: "NetShort" }), "bloqueado por NetShort");
+  assert.equal(statusLabel("failed-rate-limited", { lang: "es", source: "DramaBox" }), "limitado por DramaBox");
+  assert.equal(statusLabel("failed-rate-limited", { lang: "en", source: "DramaBox" }), "rate limited");
+  assert.equal(statusLabel("done", { lang: "es", source: "DramaBox" }), "descargado");
+  for (const source of ["TikTok", "Evil", undefined]) {
+    assert.equal(statusLabel("failed-blocked", { lang: "en", source }), "blocked by TikTok");
+    assert.equal(statusLabel("failed-blocked", { lang: "es", source }), "bloqueado por TikTok");
+  }
+  // a stopped row reads “stopped” whoever refused
+  assert.equal(statusLabel("failed-blocked", { lang: "en", message: "stopped: cooldown until 08:30", source: "DramaBox" }), "stopped");
 });

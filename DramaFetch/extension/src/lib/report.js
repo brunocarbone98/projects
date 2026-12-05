@@ -8,7 +8,7 @@
  * from `state.js` with an injected "file still exists" answer.
  */
 
-import { UNCERTAIN_TEXT, countCheck, isLocked, makeEpisode, missingNumbers, otherItemsText } from "./catalog.js";
+import { announcesText, countCheck, isLocked, makeEpisode, missingNumbers, otherItemsText, skipsLocked, uncertainLead } from "./catalog.js";
 import {
   DRM_MARK,
   DRM_REMEMBERED_MESSAGE,
@@ -16,10 +16,7 @@ import {
   ENDED_EARLY_TEXT,
   FAILED_UNAVAILABLE,
   MANIFEST_SKIP_PREFIX,
-  NOT_LISTED_AGAIN_MESSAGE,
-  NOT_LISTED_EARLY_END_MESSAGE,
-  NOT_LISTED_MESSAGE,
-  NOT_LISTED_PREFIX,
+  MAX_EPISODE_NUMBER,
   PAYLOAD_DRM_MESSAGE,
   RECHECK_AFTER_S,
   RECHECK_HINT,
@@ -27,9 +24,14 @@ import {
   SKIPPED_LOCKED,
   STATUSES,
   STOPPED_PREFIX,
+  TIKTOK_NAME,
   isOk,
+  notListedMessage,
+  notListedPrefix,
 } from "./messages.js";
 import { displayName, fileBaseName, fileStem } from "./naming.js";
+import { lockedMessage } from "./sites/base.js";
+import { SITES, siteOfSeries, sourceName } from "./sites/index.js";
 import { completeSince, completeTrusted, doneEntries, donePath, drmProtected, lockedNumbers, missingFiles } from "./state.js";
 
 /**
@@ -96,8 +98,11 @@ import { completeSince, completeTrusted, doneEntries, donePath, drmProtected, lo
  */
 export const NOT_ASKED_TEXT = "not asked for";
 
-/** Largest episode number gaps are computed up to (`engine.MAX_EPISODE_NUMBER`). */
-export const MAX_EPISODE_NUMBER = 10_000;
+/**
+ * Largest episode number gaps are computed up to (`engine.MAX_EPISODE_NUMBER`): defined in
+ * `messages.js` since 5.1.0 (`lib/sites` reads it too and imports nothing of this module).
+ */
+export { MAX_EPISODE_NUMBER };
 /** At most this many ranges of numbers in a report line; the rest becomes "…". */
 const MAX_REPORT_RANGES = 10;
 /**
@@ -113,11 +118,15 @@ export const ERROR_KINDS = Object.freeze(
 /**
  * The SKIPPED_LOCKED result of a locked episode (`downloader.locked_result`): `looks locked:
  * <hints>`, or for a payload DRM flag `protected by DRM (<hints>): DramaFetch does not decrypt it`
- * (`PAYLOAD_DRM_MESSAGE` without hints) — never remembered as a DRM verdict.
+ * (`PAYLOAD_DRM_MESSAGE` without hints) — never remembered as a DRM verdict. A site's episode
+ * (5.1.0) has its site's words (`sites/base.lockedMessage`: `looks locked: unlock=false — watch it
+ * in the DramaBox app`).
  * @param {Episode} episode
  * @returns {DownloadResult}
  */
 export function lockedResult(episode) {
+  const site = siteOfSeries(episode.seriesId);
+  if (site !== null) return { episode, status: SKIPPED_LOCKED, path: null, message: lockedMessage(site, episode) };
   const hints = episode.lockHints.join("; ");
   let message;
   if (episode.drm && hints) message = `${DRM_MARK} (${hints}): DramaFetch does not decrypt it`;
@@ -163,7 +172,8 @@ export function stoppedResult(episode, status, reason, context) {
   const done = context.overwrite ? null : donePath(context.state, episode.number, context.exists);
   if (done !== null) return manifestSkip(episode, done);
   if (!context.includeLocked && drmProtected(context.state, episode.number)) return drmMemorySkip(episode);
-  if (isLocked(episode) && !context.includeLocked) return lockedResult(episode);
+  // a locked TikTok episode unless includeLocked; a site's locked episode always (5.1.0)
+  if (skipsLocked(episode, context.includeLocked ?? false)) return lockedResult(episode);
   const existing = context.overwrite || !context.existingResult ? null : context.existingResult(episode);
   if (existing !== null) return existing;
   return { episode, status, path: null, message: `${STOPPED_PREFIX}${reason}` };
@@ -422,14 +432,25 @@ export function listMissing(series) {
 }
 
 /**
- * Whether a row is the row of an episode TikTok's list lacks ({@link notListedResults}, 3.0.1;
- * `engine.is_not_listed`): `failed-unavailable` with a message that starts with
- * `messages.NOT_LISTED_PREFIX` — made without a request.
+ * What the row of an episode a list lacks starts with, for every list DramaFetch reads
+ * (`engine.NOT_LISTED_PREFIXES`): TikTok's and (5.1.0) each site's — `not in TikTok's list`, `not in
+ * DramaBox's list`, ….
+ * @type {readonly string[]}
+ */
+export const NOT_LISTED_PREFIXES = Object.freeze(
+  [TIKTOK_NAME, ...Object.values(SITES).map((site) => site.name)].map((source) => notListedPrefix(source)),
+);
+
+/**
+ * Whether a row is the row of an episode its list lacks ({@link notListedResults}, 3.0.1;
+ * `engine.is_not_listed`): `failed-unavailable` with a message that starts with `not in TikTok's
+ * list` — or (5.1.0) a site's `not in DramaBox's list`, {@link NOT_LISTED_PREFIXES} — made without a
+ * request.
  * @param {{status: string, message: string}} result
  * @returns {boolean}
  */
 export function isNotListed(result) {
-  return result.status === FAILED_UNAVAILABLE && result.message.startsWith(NOT_LISTED_PREFIX);
+  return result.status === FAILED_UNAVAILABLE && NOT_LISTED_PREFIXES.some((prefix) => result.message.startsWith(prefix));
 }
 
 /**
@@ -445,10 +466,12 @@ export const MAX_NOT_LISTED_ROWS = 500;
  * TikTok's list gets a row of its own, never silence) — ascending, each number once, between 1 and
  * {@link MAX_EPISODE_NUMBER}, at most {@link MAX_NOT_LISTED_ROWS} — made without a request: no
  * pause, nothing counted, never recorded in the state. The message says why: `again` (a
- * selection's wanted number its fresh list lacks) {@link NOT_LISTED_AGAIN_MESSAGE}, else
- * {@link NOT_LISTED_EARLY_END_MESSAGE} for a number past the highest one listed when the listing
- * ended early (`Series.earlyEnd`), else {@link NOT_LISTED_MESSAGE}. The row's episode has the
- * number, the series' id and name, and nothing else (no item id: TikTok's list named none).
+ * selection's wanted number its fresh list lacks) `messages.NOT_LISTED_AGAIN_MESSAGE`, else
+ * `messages.NOT_LISTED_EARLY_END_MESSAGE` for a number past the highest one listed when the listing
+ * ended early (`Series.earlyEnd`), else `messages.NOT_LISTED_MESSAGE` — and names whose list it is
+ * (5.1.0: `not in DramaBox's list this time` for a site's drama, `messages.notListedMessage`). The
+ * row's episode has the number, the series' id and name, and nothing else (no item id: the list
+ * named none).
  * @param {Series} series
  * @param {Iterable<number>} numbers
  * @param {{again?: boolean}} [options]
@@ -462,10 +485,9 @@ export function notListedResults(series, numbers, options = {}) {
   const wanted = [...new Set(numbers)]
     .filter((number) => Number.isInteger(number) && number > 0 && number <= MAX_EPISODE_NUMBER && !listed.has(number))
     .sort((a, b) => a - b);
+  const source = sourceName(series.seriesId);
   return wanted.slice(0, MAX_NOT_LISTED_ROWS).map((number) => {
-    let message = NOT_LISTED_MESSAGE;
-    if (options.again === true) message = NOT_LISTED_AGAIN_MESSAGE;
-    else if (endedEarly && number > last) message = NOT_LISTED_EARLY_END_MESSAGE;
+    const message = notListedMessage(source, { again: options.again === true, earlyEnd: endedEarly && number > last });
     const episode = makeEpisode({ number, itemId: "", title: "", seriesId: series.seriesId, seriesName: series.name });
     return { episode, status: FAILED_UNAVAILABLE, path: null, message };
   });
@@ -583,12 +605,15 @@ export function ago(seconds) {
  */
 export function reportLine(report) {
   const locked = `${report.locked} locked (${numbersText(report.lockedNumbers)})`;
+  // whose list it is (5.1.0): TikTok's, or a site's (DramaBox, NetShort)
+  const source = sourceName(report.seriesId);
   if (report.skippedComplete) {
     const noun = report.onDisk === 1 ? "episode" : "episodes";
     let line = `complete, nothing to do: ${report.onDisk} ${noun} already on disk`;
     if (report.locked) line += `, ${locked}`;
     if (report.checkedAgoS !== null) line += ` (checked ${ago(report.checkedAgoS)})`;
-    if (report.locked) line += ` — ${RECHECK_HINT}`;
+    // a site's locked episodes are not downloaded even once unlocked (5.1.0): no hint
+    if (report.locked && source === TIKTOK_NAME) line += ` — ${RECHECK_HINT}`;
     return line;
   }
   const have = report.done + report.onDisk;
@@ -615,27 +640,28 @@ export function reportLine(report) {
   const rest = report.listed - have - report.locked - (report.guessedLocked ?? 0) - report.failed;
   if (rest > 0) details.push(`${rest} not downloaded`);
   const groups = details.length > 0 ? [details.join(", ")] : [];
-  if ((report.guessedLocked ?? 0) > 0) groups.push(notAskedText(report.guessedLockedNumbers ?? []));
+  if ((report.guessedLocked ?? 0) > 0) groups.push(notAskedText(report.guessedLockedNumbers ?? [], source));
   if (report.endedEarly) {
     const holes = report.gaps.filter((number) => number < report.lastListed);
     const unreceived = report.gaps.filter((number) => number > report.lastListed);
-    if (holes.length > 0) groups.push(missingText(holes));
+    const ended = endedEarlyText(source);
+    if (holes.length > 0) groups.push(missingText(holes, source));
     if (unreceived.length > 0) {
       const noun = unreceived.length === 1 ? "episode" : "episodes";
-      groups.push(`${ENDED_EARLY_TEXT}: ${noun} ${numbersText(unreceived)} not received`);
+      groups.push(`${ended}: ${noun} ${numbersText(unreceived)} not received`);
     } else if (report.lastListed > 0) {
-      groups.push(`${ENDED_EARLY_TEXT} after episode ${report.lastListed}`);
+      groups.push(`${ended} after episode ${report.lastListed}`);
     } else {
-      groups.push(ENDED_EARLY_TEXT);
+      groups.push(ended);
     }
   } else if (report.gaps.length > 0) {
-    groups.push(missingText(report.gaps));
+    groups.push(missingText(report.gaps, source));
   }
   if (report.uncertain === true && report.totalHint) {
-    groups.push(uncertainLineText(report.totalHint, report.listed, report.otherItems ?? 0));
+    groups.push(uncertainLineText(report.totalHint, report.listed, report.otherItems ?? 0, source));
   }
   if (report.totalHint && report.listed > report.totalHint) {
-    groups.push(`TikTok announces ${report.totalHint} episodes, ${report.listed} listed`);
+    groups.push(announcesText(report.totalHint, report.listed, source));
   }
   if (report.listed === 0) groups.push("no episodes listed");
   if (report.stopped) groups.push(`stopped: ${report.stopped}`);
@@ -647,37 +673,51 @@ export function reportLine(report) {
 /**
  * `1 free episode not asked for (17): TikTok's list made it look locked` / `2 free episodes not
  * asked for (3, 17): TikTok's list made them look locked` (3.0.1, `engine._not_asked_text`,
- * {@link NOT_ASKED_TEXT}): the free episodes DramaFetch's own rules guessed were locked.
+ * {@link NOT_ASKED_TEXT}): the free episodes DramaFetch's own rules guessed were locked (5.1.0:
+ * `source` names whose list it is).
  * @param {readonly number[]} numbers
+ * @param {string} [source]
  * @returns {string}
  */
-function notAskedText(numbers) {
+function notAskedText(numbers, source = TIKTOK_NAME) {
   const one = numbers.length === 1;
-  return `${numbers.length} free ${one ? "episode" : "episodes"} ${NOT_ASKED_TEXT} (${numbersText(numbers)}): TikTok's list made ${one ? "it" : "them"} look locked`;
+  return `${numbers.length} free ${one ? "episode" : "episodes"} ${NOT_ASKED_TEXT} (${numbersText(numbers)}): ${source}'s list made ${one ? "it" : "them"} look locked`;
 }
 
 /**
  * `TikTok's list may be incomplete: TikTok counts 66 episodes, 65 listed and 1 other item (a trailer
  * or a highlight)` (3.0.1, `engine._uncertain_text`, `catalog.UNCERTAIN_TEXT`): an uncertain list, in
- * a report line.
+ * a report line (5.1.0: `source` names whose list it is).
  * @param {number} total
  * @param {number} listed
  * @param {number} other
+ * @param {string} [source]
  * @returns {string}
  */
-function uncertainLineText(total, listed, other) {
-  return `${UNCERTAIN_TEXT}: TikTok counts ${total} ${total === 1 ? "episode" : "episodes"}, ${listed} listed and ${otherItemsText(other)}`;
+function uncertainLineText(total, listed, other, source = TIKTOK_NAME) {
+  return `${uncertainLead(source)}: ${source} counts ${total} ${total === 1 ? "episode" : "episodes"}, ${listed} listed and ${otherItemsText(other)}`;
 }
 
 /**
  * `episode 17 missing from TikTok's list` / `episodes 5, 6 missing from TikTok's list`
- * (`engine._missing_text`).
+ * (`engine._missing_text`; 5.1.0: `source` names whose list it is).
  * @param {readonly number[]} numbers
+ * @param {string} [source]
  * @returns {string}
  */
-function missingText(numbers) {
+function missingText(numbers, source = TIKTOK_NAME) {
   const noun = numbers.length === 1 ? "episode" : "episodes";
-  return `${noun} ${numbersText(numbers)} missing from TikTok's list`;
+  return `${noun} ${numbersText(numbers)} missing from ${source}'s list`;
+}
+
+/**
+ * {@link ENDED_EARLY_TEXT} for TikTok's list, `DramaBox's list ended early` for a site's
+ * (`engine._ended_early_text`, 5.1.0).
+ * @param {string} [source]
+ * @returns {string}
+ */
+function endedEarlyText(source = TIKTOK_NAME) {
+  return source === TIKTOK_NAME ? ENDED_EARLY_TEXT : `${source}'s list ended early`;
 }
 
 /**

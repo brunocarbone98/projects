@@ -26,6 +26,25 @@ class RateLimitedError(DiscoveryError):
     retry with another strategy (every retry counts against the same address)."""
 
 
+class SiteBlockedError(ChallengeError):
+    """5.1.0: a site DramaFetch reads besides TikTok (``dramafetch.sites``) refused a page — HTTP
+    403, a block page, a human check —: a stop and the cooldown, like TikTok's captcha. ``site``
+    is the site's name (``DramaBox``), for the texts that say what to do."""
+
+    def __init__(self, message: str, site: str) -> None:
+        super().__init__(message)
+        self.site = site
+
+
+class SiteRateLimitedError(RateLimitedError):
+    """5.1.0: a site DramaFetch reads besides TikTok answered HTTP 429 for a page: a stop and the
+    cooldown. ``site`` is the site's name."""
+
+    def __init__(self, message: str, site: str) -> None:
+        super().__init__(message)
+        self.site = site
+
+
 class EpisodeDownloadError(DramaFetchError):
     """One episode could not be downloaded; carries a DownloadStatus-compatible `kind`."""
 

@@ -32,10 +32,19 @@
  * Every pause is announced (`onPause`) and slept through the injected `sleep`; the state is saved
  * after every episode, so closing the tab loses nothing and the next run resumes. Timers in a
  * background tab may fire late: that only lengthens a pause, nothing ever "catches up".
+ *
+ * 5.1.0: a drama of DramaBox or NetShort (`ref.seriesId` `<site>:<id>`) runs through the very same
+ * rules — the page's `discover` reads its one page (`app/sitediscovery.js`), the downloader fetches
+ * its free episodes (`Downloader.downloadFromSite`) —; a site's locked episode never reaches the
+ * downloader, **Also ask for locked episodes** or not (`catalog.skipsLocked`: no request, no pause,
+ * nothing counted), and a refusal a site's answer met records the ONE cooldown naming that site
+ * (`cooldown.recordBlock`'s `site`; source `discovery` for its listing, the site's key for its
+ * downloads): every site and TikTok wait it out.
  */
 
+import { skipsLocked } from "../lib/catalog.js";
 import { activeCooldown, cooldownMessage, cooldownStopReason, recordBlock } from "../lib/cooldown.js";
-import { FAILED, FAILED_BLOCKED, FAILED_LOGIN, FAILED_RATE_LIMITED, isOk } from "../lib/messages.js";
+import { FAILED, FAILED_BLOCKED, FAILED_LOGIN, FAILED_RATE_LIMITED, SKIPPED_LOCKED, isOk, siteOf } from "../lib/messages.js";
 import { displayName, seriesFolder } from "../lib/naming.js";
 import {
   LONG_REST,
@@ -58,6 +67,8 @@ import {
   seriesReport,
   stoppedResult,
 } from "../lib/report.js";
+import { lockedMessage } from "../lib/sites/base.js";
+import { siteOfSeries } from "../lib/sites/index.js";
 import { clearComplete, donePath, drmProtected, loadState, markComplete, readState, record } from "../lib/state.js";
 import { ChallengeError, DiscoveryError, LoginRequiredError, RateLimitedError } from "./discovery.js";
 import { oneLine } from "./downloader.js";
@@ -263,6 +274,9 @@ export function episodeContext(series) {
 export async function downloadSeries(engine, series, episodes, state, hooks = {}) {
   validatePacing(engine.pacing, { testMode: engine.testMode });
   const { downloader, view, pacingState: pacing, rng, clock } = engine;
+  // where a refusal was met, in the cooldown: the engine for TikTok, the site for a site's drama
+  const site = siteOfSeries(series.seriesId);
+  const blockSource = site === null ? DOWNLOAD_SOURCE : siteOf(series.seriesId);
   const exists = (/** @type {import("../lib/state.js").StateEntry} */ entry) => view.exists(entry);
   const context = episodeContext(series);
   const ordered = [...episodes].sort((a, b) => a.number - b.number);
@@ -323,6 +337,13 @@ export async function downloadSeries(engine, series, episodes, state, hooks = {}
       await emit(drmMemorySkip(episode)); // an earlier run found it encrypted: no request, no pause
       continue;
     }
+    if (site !== null && skipsLocked(episode, engine.includeLocked)) {
+      // 5.1.0: a site's locked episode never reaches the downloader, includeLocked or not — no
+      // request, no pause, nothing counted
+      const message = lockedMessage(site, episode, { includeLocked: engine.includeLocked });
+      await emit({ episode, status: SKIPPED_LOCKED, path: null, message });
+      continue;
+    }
     if (downloader.needsNetwork(episode, context)) {
       const pause = pauseBeforeAttempt(engine.pacing, rng, pacing, clock, networkAttempts, previous);
       if (pause.seconds > 0) {
@@ -368,8 +389,9 @@ export async function downloadSeries(engine, series, episodes, state, hooks = {}
     }
     if (outcome.stop !== null) {
       if (outcome.stop.block) {
-        await recordBlock(engine.cooldownStore, result.message || result.status, DOWNLOAD_SOURCE, {
+        await recordBlock(engine.cooldownStore, result.message || result.status, blockSource, {
           now: engine.wallClock(),
+          site: site?.name ?? null,
         });
       }
       await stop(ordered.slice(index + 1), /** @type {import("../lib/messages.js").Status} */ (outcome.stop.status), outcome.stop.reason, outcome.stop.summary);
@@ -462,7 +484,12 @@ export async function resolve(engine, ref) {
     series = await engine.discover(ref);
   } catch (error) {
     if (error instanceof RateLimitedError || error instanceof ChallengeError) {
-      await recordBlock(engine.cooldownStore, error.message, DISCOVERY_SOURCE, { now: engine.wallClock() });
+      // the list was refused (HTTP 429, a captcha, a site's block page): nothing contacts any site
+      // for a while — a site's refusal names it
+      await recordBlock(engine.cooldownStore, error.message, DISCOVERY_SOURCE, {
+        now: engine.wallClock(),
+        site: siteOfSeries(ref.seriesId)?.name ?? null,
+      });
     }
     if (error instanceof DiscoveryError) throw error;
     if (error instanceof StopRequested) throw error;

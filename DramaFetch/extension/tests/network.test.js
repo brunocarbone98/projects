@@ -13,6 +13,8 @@ import { test } from "node:test";
 import { makeEpisode } from "../src/lib/catalog.js";
 import { TIKTOK_BASE_URL, UNAVAILABLE_MESSAGE } from "../src/lib/messages.js";
 import { DiscoveryError } from "../src/app/discovery.js";
+import { hostPermissions } from "../src/lib/sites/base.js";
+import { SITES } from "../src/lib/sites/index.js";
 import {
   Downloader,
   REFERER_RULE_ID,
@@ -229,9 +231,12 @@ test("the rule of the extension's own requests sets the Referer and removes the 
   }
 });
 
-test("TIKTOK_DOMAINS are exactly the domains of the manifest's host permissions", () => {
+test("TIKTOK_DOMAINS are exactly the domains of the manifest's host permissions of TikTok", () => {
+  // 5.1.0: DramaBox's and NetShort's hosts are the sites' own (no Referer rule touches them)
+  const sites = new Set(Object.values(SITES).flatMap((site) => hostPermissions(site)));
   /** @type {string[]} */
-  const patterns = MANIFEST.host_permissions;
+  const patterns = MANIFEST.host_permissions.filter((/** @type {string} */ pattern) => !sites.has(pattern));
+  assert.equal(patterns.length, MANIFEST.host_permissions.length - sites.size);
   const hosts = patterns.map((pattern) => {
     const match = /^https:\/\/([^/]+)\/\*$/.exec(pattern);
     assert.ok(match !== null, `${pattern}: an https host pattern`);

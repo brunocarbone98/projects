@@ -8,19 +8,30 @@
  * `https://www.tiktok.com/shortdrama/episode/<series_id>/<episode_number>`; the long number is the
  * series (TikTok: `dramaID`), the trailing number the 1-based episode. Ids and episode numbers are
  * ASCII `[0-9]`, never `\d`: full-width or Arabic-Indic digits are refused like any other text.
+ *
+ * 5.1.0: a DramaBox or NetShort drama link (`lib/sites`) is read after TikTok's patterns, as
+ * `<site>:<id>` (`messages.seriesKey`). Bare ids stay TikTok's: NetShort's 19-digit ids lie inside
+ * TikTok's range, so a site's drama needs its link.
  */
 
 import { dedupeRefs } from "./report.js";
 import { PY_SPACE, TIKTOK_BASE_URL, caseless, pyHead, pyRepr, pyStrip } from "./messages.js";
+import { TAIL as SITES_TAIL } from "./sites/base.js";
+import { parseSiteUrl, siteLinkProblem } from "./sites/index.js";
 
 /**
  * @typedef {object} SeriesRef A short-drama series identified from a pasted URL or id.
  * @property {"series"} kind
- * @property {string} seriesId
+ * @property {string} seriesId TikTok's id, or (5.1.0) `<site>:<id>` for a drama of another site
+ *   (`messages.seriesKey`)
  * @property {number | null} episodeHint the 1-based episode the viewer was looking at, kept as
  *   parsed: since 3.0.1 no listing reads it — every listing, the in-run refresh included, opens
  *   episode 1 (spec §5) — and it picks no episode
  * @property {string} sourceUrl
+ * @property {string} [locale] 5.1.0, a site's drama: the link's locale prefix (`es`), `""` without
+ *   one (`SeriesRef.locale`) — the adapter builds its pages from it; absent on TikTok's
+ * @property {string} [slug] 5.1.0, a site's drama: the name in the link (`SeriesRef.slug`), `""`
+ *   without one; absent on TikTok's
  *
  * @typedef {object} VideoRef A single ordinary TikTok video (`/@user/video/<item_id>`).
  * @property {"video"} kind
@@ -43,10 +54,11 @@ export class UnsupportedUrlError extends Error {
 // is `[^${PY_SPACE}]` (JavaScript's own `\S` differs on U+001C-U+001F, U+0085 and U+FEFF) and its `$`
 // also matches before a final newline: `(?=\n?$)`.
 const HOST = String.raw`https?://(?:www\.|m\.)?tiktok\.com`;
-// a query or a fragment runs to the end of the line and holds no whitespace and no other TikTok
-// address: two links on one line — a space between them, a comma, or none at all — are refused,
-// never read as the first one with the second hidden in its query
-const TAIL = String.raw`/?(?:[?#](?:(?!tiktok\.com\/)[^${PY_SPACE}])*)?(?=\n?$)`;
+// a query or a fragment runs to the end of the line and holds no whitespace and no other address of
+// a site DramaFetch reads — TikTok's, DramaBox's, NetShort's (5.1.0: `sites/base.TAIL`, the rule of
+// every site's links): two links on one line — a space between them, a comma, or none at all — are
+// refused, never read as the first one with the second hidden in its query
+const TAIL = SITES_TAIL;
 const SERIES_EPISODE_RE = new RegExp(
   String.raw`^${HOST}/shortdrama/episode/(?<id>[0-9]{15,22})(?:/(?<n>[0-9]{1,4}))?${TAIL}`,
   "u",
@@ -112,6 +124,11 @@ export function parseInput(text) {
       sourceUrl: candidate,
     };
   }
+  // 5.1.0: a DramaBox or NetShort drama, after TikTok's patterns (never a bare id)
+  const siteRef = parseSiteUrl(candidate);
+  if (siteRef !== null) return siteRef;
+  const problem = siteLinkProblem(candidate);
+  if (problem !== null) throw new UnsupportedUrlError(problem);
   if (SHORT_LINK_RE.test(folded)) {
     throw new UnsupportedUrlError(
       "Short links (vm.tiktok.com, vt.tiktok.com, tiktok.com/t/…) are not resolved: open the " +
@@ -157,16 +174,19 @@ export function videoPageUrl(itemId, author = null, base = TIKTOK_BASE_URL) {
 }
 
 /**
- * The series a tab shows — a short-drama page URL of TikTok (or, in test mode, of `base`) — or
+ * The series a tab shows — a short-drama page URL of TikTok (or, in test mode, of `base`), or
+ * (5.1.0) a supported site's drama or episode page (in test mode also one of `siteBases`, a real
+ * origin → the test server serving it: each origin mapped to the tab's base is tried in turn) — or
  * null: a bare id, a video page or any other page is no series tab. The address of ONE page, as
  * Chrome gives a tab's or a link's: its query and fragment are not read — they name no series,
- * and may even hold another TikTok address (a referer, say), which the parser refuses in a
- * pasted line (two links glued together) but which is never a second link here.
+ * and may even hold another address (a referer, say), which the parser refuses in a pasted line
+ * (two links glued together) but which is never a second link here.
  * @param {string} url
  * @param {string} [base]
+ * @param {Readonly<Record<string, string>>} [siteBases]
  * @returns {SeriesRef | null}
  */
-export function seriesRefFromUrl(url, base = TIKTOK_BASE_URL) {
+export function seriesRefFromUrl(url, base = TIKTOK_BASE_URL, siteBases = {}) {
   if (typeof url !== "string") return null;
   let text = url.replace(/[?#][\s\S]*$/, "");
   const root = trimBase(base);
@@ -174,23 +194,32 @@ export function seriesRefFromUrl(url, base = TIKTOK_BASE_URL) {
     text = TIKTOK_BASE_URL + text.slice(root.length);
   }
   if (!/^https?:\/\//i.test(text)) return null;
-  try {
-    const ref = parseInput(text);
-    return ref.kind === "series" ? ref : null;
-  } catch (error) {
-    if (error instanceof UnsupportedUrlError) return null;
-    throw error;
+  const tried = [text];
+  for (const [origin, siteBase] of Object.entries(siteBases)) {
+    const served = trimBase(siteBase);
+    if (text.startsWith(`${served}/`)) tried.push(trimBase(origin) + text.slice(served.length));
   }
+  for (const candidate of tried) {
+    try {
+      const ref = parseInput(candidate);
+      if (ref.kind === "series") return ref;
+    } catch (error) {
+      if (!(error instanceof UnsupportedUrlError)) throw error;
+    }
+  }
+  return null;
 }
 
 /**
- * Whether a tab's URL is a TikTok short-drama series page (the popup's "Download this series").
+ * Whether a tab's URL is a short-drama series page — TikTok's, or (5.1.0) a supported site's drama
+ * or episode page (the popup's "Download this series").
  * @param {string} url
  * @param {string} [base]
+ * @param {Readonly<Record<string, string>>} [siteBases]
  * @returns {boolean}
  */
-export function isShortDramaUrl(url, base = TIKTOK_BASE_URL) {
-  return seriesRefFromUrl(url, base) !== null;
+export function isShortDramaUrl(url, base = TIKTOK_BASE_URL, siteBases = {}) {
+  return seriesRefFromUrl(url, base, siteBases) !== null;
 }
 
 /**

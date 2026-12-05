@@ -310,6 +310,18 @@ test("3.0.1: notListedResults gives every number a list does not hold a failed-u
   for (const result of rows) assert.equal(isNotListed(result), true);
   assert.equal(isNotListed({ status: "failed", message: NOT_LISTED_MESSAGE }), false);
   assert.equal(isNotListed({ status: "failed-unavailable", message: UNAVAILABLE_MESSAGE }), false);
+  // 5.1.0: a DramaBox or NetShort drama's rows name that site's list, never TikTok's — and are such rows
+  const box = { ...listOf([1, 3, 4], { earlyEnd: "x" }), seriesId: "dramabox:42000026799" };
+  const boxRows = [...notListedResults(box, [2, 6]), ...notListedResults(box, [5], { again: true })];
+  assert.deepEqual(boxRows.map((r) => [r.episode.number, r.message]), [
+    [2, "not in DramaBox's list"],
+    [6, "not in DramaBox's list: it ended early"],
+    [5, "not in DramaBox's list this time"],
+  ]);
+  const short = { ...listOf([1]), seriesId: "netshort:2103011204422307841" };
+  assert.deepEqual(notListedResults(short, [2]).map((r) => r.message), ["not in NetShort's list"]);
+  for (const result of boxRows) assert.equal(isNotListed(result), true);
+  assert.equal(isNotListed({ status: "failed-unavailable", message: "not in Example's list" }), false);
   // the report: missing from the list, never failed; the total counts them
   const series = listOf([1, 2, 3]);
   const report = seriesReport(series, [...allDone(series), ...notListedResults(series, [5], { again: true })]);

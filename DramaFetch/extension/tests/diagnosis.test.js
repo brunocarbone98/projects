@@ -30,6 +30,20 @@ import {
   SHORTER_FILE_CAUSE_PREFIX,
   SHORT_SERVED_CAUSE_PREFIX,
   SHORT_SERVED_CAUSE_SUFFIX,
+  SITE_BLOCKED_CAUSE,
+  SITE_GUESSED_LOCKED_CAUSE_PREFIX,
+  SITE_GUESSED_LOCKED_CAUSE_SUFFIX,
+  SITE_INVALID_FILE_CAUSE_PREFIX,
+  SITE_INVALID_FILE_CAUSE_SUFFIX,
+  SITE_LOCKED_CAUSE_PREFIX,
+  SITE_LOCKED_CAUSE_SUFFIX,
+  SITE_NOT_LISTED_CAUSE,
+  SITE_RATE_LIMITED_CAUSE,
+  SITE_SHORTER_FILE_CAUSE_MIDDLE,
+  SITE_SHORT_SERVED_CAUSE_PREFIX,
+  SITE_SHORT_SERVED_CAUSE_SUFFIX,
+  SITE_UNAVAILABLE_CAUSE_PREFIX,
+  SITE_UNAVAILABLE_CAUSE_SUFFIX,
   UNAVAILABLE_CAUSE_PREFIX,
   UNAVAILABLE_CAUSE_SUFFIX,
   WHAT_THIS_IS,
@@ -54,6 +68,7 @@ import {
   PAYLOAD_DRM_MESSAGE,
   SHORT_SERVED_PREFIX,
   UNAVAILABLE_MESSAGE,
+  notListedMessage,
   shortServedMessage,
 } from "../src/lib/messages.js";
 import { uncertainText } from "../src/lib/catalog.js";
@@ -227,6 +242,14 @@ test("probableCause: the thirteen rules, first match wins", () => {
   for (const message of [NOT_LISTED_MESSAGE, NOT_LISTED_EARLY_END_MESSAGE, NOT_LISTED_AGAIN_MESSAGE]) {
     assert.equal(probableCause(row("failed-unavailable", message), null), NOT_LISTED_CAUSE);
   }
+  // 5.1.0: a DramaBox or NetShort drama's row names that site's list — still such a row, its cause in the site's words
+  for (const [site, message] of [
+    ["DramaBox", "not in DramaBox's list"],
+    ["NetShort", "not in NetShort's list: it ended early"],
+    ["DramaBox", "not in DramaBox's list this time"],
+  ]) {
+    assert.equal(probableCause({ ...row("failed-unavailable", message), source: site }, null), SITE_NOT_LISTED_CAUSE.replaceAll("{site}", site), message);
+  }
   assert.equal(probableCause(row("failed", NOT_LISTED_MESSAGE), null), `${FAILED_CAUSE_PREFIX}${NOT_LISTED_MESSAGE}`); // only that status
   assert.equal(probableCause(row("failed-unavailable", `stopped: ${NOT_LISTED_MESSAGE}`), null), `${NOT_ATTEMPTED_CAUSE} (${NOT_LISTED_MESSAGE})`);
   // 12. no playable stream
@@ -238,6 +261,80 @@ test("probableCause: the thirteen rules, first match wins", () => {
   // every cause is English text without a URL query or a cookie-like value
   for (const text of [RATE_LIMITED_CAUSE, BLOCKED_CAUSE, LOGIN_CAUSE, DRM_CAUSE, NOT_LISTED_CAUSE, WHAT_THIS_IS]) {
     assert.doesNotMatch(text, /[?&]|sessionid|msToken/i);
+  }
+});
+
+test("probableCause (5.1.0): a DramaBox or NetShort drama's row gets the same rules in that site's words, never TikTok's", () => {
+  for (const site of ["DramaBox", "NetShort"]) {
+    /**
+     * @param {string} status
+     * @param {string} message
+     * @param {{access?: string, lockHints?: string[]}} [extra]
+     * @returns {import("../src/lib/diagnosis.js").CauseRow}
+     */
+    const siteRow = (status, message, extra = {}) => ({ ...row(status, message, extra), source: site });
+    /** @type {(text: string) => string} */
+    const w = (text) => text.replaceAll("{site}", site);
+    /** @type {string[]} the causes worded for the site */
+    const worded = [];
+    /** @type {(cause: string, expected: string) => void} */
+    const same = (cause, expected) => {
+      assert.equal(cause, expected);
+      worded.push(cause);
+    };
+    // 2. a short-served file
+    same(probableCause(siteRow("failed-unavailable", shortServedMessage(1_000_000, "70", "106")), null), `${w(SITE_SHORT_SERVED_CAUSE_PREFIX)}70 s of 106 s${w(SITE_SHORT_SERVED_CAUSE_SUFFIX)}`);
+    // 3. HTTP 429, on its video host or on one of its pages
+    same(probableCause(siteRow("failed-rate-limited", `rate limited (HTTP 429) by ${site}'s video server: wait 30-60 minutes before trying again`), null), w(SITE_RATE_LIMITED_CAUSE));
+    same(probableCause(siteRow("failed-rate-limited", `${site} is rate-limiting this address (HTTP 429): wait 30-60 minutes before trying again`), null), w(SITE_RATE_LIMITED_CAUSE));
+    // 4. a page refused, or a block page in its place
+    same(probableCause(siteRow("failed-blocked", `${site} refused the page (HTTP 403): wait 30-60 minutes before trying again`), null), w(SITE_BLOCKED_CAUSE));
+    // 7. the site's lock, and a lock DramaFetch only guessed
+    same(
+      probableCause(siteRow("skipped-locked", `looks locked: unlock=false — watch it in the ${site} app`, { access: "locked", lockHints: ["unlock=false"] }), null),
+      `${w(SITE_LOCKED_CAUSE_PREFIX)}unlock=false${w(SITE_LOCKED_CAUSE_SUFFIX)}`,
+    );
+    same(probableCause(siteRow("skipped-locked", "looks locked", { access: "locked" }), null), `${w(SITE_LOCKED_CAUSE_PREFIX)}no clue${w(SITE_LOCKED_CAUSE_SUFFIX)}`);
+    const guessed = { ...siteRow("skipped-locked", "looks locked: isLock unknown", { access: "locked", lockHints: ["isLock unknown"] }), guessedLock: true };
+    same(probableCause(guessed, null), `${w(SITE_GUESSED_LOCKED_CAUSE_PREFIX)}isLock unknown${w(SITE_GUESSED_LOCKED_CAUSE_SUFFIX)}`);
+    assert.ok(!w(SITE_GUESSED_LOCKED_CAUSE_PREFIX).startsWith(w(SITE_LOCKED_CAUSE_PREFIX)));
+    // 8. a shorter file (a site announces no size)
+    same(
+      probableCause(siteRow("failed", `${INCOMPLETE_PREFIX}duration 70 s, expected 106 s`), null),
+      `${SHORTER_FILE_CAUSE_PREFIX}70 s where the list announces 106 s${w(SITE_SHORTER_FILE_CAUSE_MIDDLE)}none`,
+    );
+    // 10. a file that is no valid episode video
+    same(probableCause(siteRow("failed", `${INCOMPLETE_PREFIX}no audio track`), null), `${w(SITE_INVALID_FILE_CAUSE_PREFIX)}no audio track${w(SITE_INVALID_FILE_CAUSE_SUFFIX)}`);
+    // 11. an episode the site's list lacked: one page, no gap filling, nothing of tiktok.com
+    same(probableCause(siteRow("failed-unavailable", notListedMessage(site)), null), w(SITE_NOT_LISTED_CAUSE));
+    same(probableCause(siteRow("failed-unavailable", notListedMessage(site, { again: true })), null), w(SITE_NOT_LISTED_CAUSE));
+    // 12. no video DramaFetch may use: refused, expired, locked on its own page
+    for (const message of [
+      `${site} did not serve the episode (HTTP 403 from cdn.example)`,
+      `${site} gave no usable play address (expired) in its own page`,
+      `${site} marks the episode locked in its own page (isLock=true)`,
+    ]) {
+      same(probableCause(siteRow("failed-unavailable", message), null), `${SITE_UNAVAILABLE_CAUSE_PREFIX}${message}${w(SITE_UNAVAILABLE_CAUSE_SUFFIX)}`);
+    }
+    // none of them names TikTok, its app, its session or tiktok.com; each names the site
+    for (const cause of worded) {
+      assert.doesNotMatch(cause, /TikTok|tiktok\.com|session|logged in/i, cause);
+      assert.ok(cause.includes(site), cause);
+    }
+    // the rules that name no one keep their words: a stop, DRM, a longer file, a transfer cut short, the rest
+    assert.equal(probableCause(siteRow("failed", "stopped: cooldown until 19:30"), null), `${NOT_ATTEMPTED_CAUSE} (cooldown until 19:30)`);
+    assert.equal(probableCause(siteRow("failed-unavailable", DRM_MESSAGE), null), DRM_CAUSE);
+    assert.equal(probableCause(siteRow("failed", `${INCOMPLETE_PREFIX}duration 130 s, expected 106 s`), null), `the file lasts 130 s where the list announces 106 s${LONGER_FILE_CAUSE_SUFFIX}`);
+    assert.equal(
+      probableCause(siteRow("failed", `${INCOMPLETE_PREFIX}truncated body (the transfer was cut short) from cdn.example`), null),
+      `${CUT_SHORT_CAUSE_PREFIX}the transfer was cut short${CUT_SHORT_CAUSE_SUFFIX}`,
+    );
+    assert.equal(probableCause(siteRow("failed", `${site} cannot be reached from here; nothing was requested`), null), `${FAILED_CAUSE_PREFIX}${site} cannot be reached from here; nothing was requested`);
+  }
+  // a TikTok drama's row (no source, or null) keeps TikTok's words
+  for (const source of [undefined, null]) {
+    assert.equal(probableCause({ ...row("failed-rate-limited", MEDIA_RATE_LIMIT_MESSAGE), source }, null), RATE_LIMITED_CAUSE);
+    assert.equal(probableCause({ ...row("failed-unavailable", NOT_LISTED_MESSAGE), source }, null), NOT_LISTED_CAUSE);
   }
 });
 
@@ -848,4 +945,90 @@ test("reportFilename and reportJson: DramaFetch/reports/<stem>.json, indented UT
   const text = new TextDecoder().decode(bytes);
   assert.ok(text.startsWith('{\n  "dramafetch_report": 1,\n'));
   assert.deepEqual(JSON.parse(text), report);
+});
+
+test("buildReport (5.1.0): a DramaBox or NetShort drama's list entries keep no signed value — as --dump-raw writes them —; TikTok's stay as served", () => {
+  const signed = "https://hwvideoseo.dramaboxdb.com/1/701576076.720p.narrowv3.mp4?Expires=1796508000&Signature=S3CR3T&Key-Pair-Id=K3Y";
+  const voucher = "https://cfcdn.netshort.com/o?a=0&auth_key=1797511800-S3CR3T-0-H4SH&br=947&eid=E1D";
+  const dramabox = seriesInput("dramabox:42000026799", "The Racer", [
+    episodeInput(1, "done", "saved The Racer - Episode 01.mp4 (0.1 MiB) + cover embedded", { raw: { id: "701576076", unlock: true, mp4: signed } }),
+    episodeInput(2, "failed-unavailable", "DramaBox did not serve the episode (HTTP 403 from hwvideoseo.dramaboxdb.com)", {
+      raw: { id: "701576077", unlock: true, mp4: signed, freeSource: `${signed}#p`, token: "T0K3N" },
+    }),
+    episodeInput(10, "skipped-locked", "looks locked: unlock=false — watch it in the DramaBox app", {
+      access: "locked",
+      lockHints: ["unlock=false"],
+      raw: { id: "701576085", unlock: false, mp4: signed },
+    }),
+  ]);
+  const netshort = seriesInput("netshort:2103011204422307841", "Full Throttle", [
+    episodeInput(2, "failed", "download looks incomplete or wrong: truncated body (the transfer was cut short) from cfcdn.netshort.com", {
+      raw: { entry: { episodeId: "2", episodeNo: 2, isLock: false }, record: { playVoucher: voucher, subtitleList: [{ url: voucher }] } },
+    }),
+  ]);
+  const tiktok = seriesInput(SERIES_ID, "One", [episodeInput(4, "failed", "download failed: HTTP 500 from v16.tiktok.com")]);
+  const report = buildReport(input([dramabox, netshort, tiktok]));
+  const text = JSON.stringify(report);
+  for (const secret of ["S3CR3T", "K3Y", "H4SH", "E1D", "T0K3N"]) assert.ok(!text.includes(secret), secret);
+  const [db, ns, tt] = /** @type {Record<string, any>[]} */ (report["series"]);
+  // what a dump keeps: the expiry and the plain keys, the place of every value
+  assert.deepEqual(db["not_downloaded"][0]["raw"], {
+    id: "701576077",
+    unlock: true,
+    mp4: "https://hwvideoseo.dramaboxdb.com/1/701576076.720p.narrowv3.mp4?Expires=1796508000&Signature=REDACTED&Key-Pair-Id=REDACTED",
+    freeSource: "https://hwvideoseo.dramaboxdb.com/1/701576076.720p.narrowv3.mp4?Expires=1796508000&Signature=REDACTED&Key-Pair-Id=REDACTED#REDACTED",
+    token: "<redacted>",
+  });
+  assert.equal(db["not_downloaded"][1]["raw"]["mp4"], db["not_downloaded"][0]["raw"]["mp4"]); // a locked entry's address too
+  assert.equal(db["reference"]["raw"]["mp4"], db["not_downloaded"][0]["raw"]["mp4"]); // and the downloaded row's
+  assert.deepEqual(ns["not_downloaded"][0]["raw"]["record"], {
+    playVoucher: "https://cfcdn.netshort.com/o?a=0&auth_key=1797511800-REDACTED&br=947&eid=REDACTED",
+    subtitleList: [{ url: "https://cfcdn.netshort.com/o?a=0&auth_key=1797511800-REDACTED&br=947&eid=REDACTED" }],
+  });
+  // TikTok's entries as served, untouched (the report says they carry their time-limited links)
+  assert.deepEqual(tt["not_downloaded"][0]["raw"], { id: "item4", video: { playAddr: ["https://v16.tiktok.com/4.mp4?expire=1"] } });
+  assert.match(WHAT_THIS_IS, /DramaBox or NetShort drama's entries with every signed value redacted/);
+});
+
+test("buildReport (5.1.0): a DramaBox or NetShort drama's rows and summary lines give the site's causes, never TikTok's", () => {
+  /** @type {(site: string, text: string) => string} */
+  const w = (site, text) => text.replaceAll("{site}", site);
+  const dramabox = seriesInput("dramabox:42000026799", "The Racer", [
+    episodeInput(1, "done", "saved The Racer - Episode 01.mp4 (0.1 MiB) + cover embedded", { raw: { id: "701576076", unlock: true } }),
+    episodeInput(3, "failed-unavailable", notListedMessage("DramaBox"), { raw: null, trace: null }),
+    episodeInput(10, "skipped-locked", "looks locked: unlock=false — watch it in the DramaBox app", {
+      access: "locked",
+      lockHints: ["unlock=false"],
+      raw: { id: "701576085", unlock: false },
+      trace: null,
+    }),
+  ]);
+  const netshort = seriesInput("netshort:2103011204422307841", "Full Throttle", [
+    {
+      ...episodeInput(4, "skipped-locked", "looks locked: isLock unknown", { access: "locked", lockHints: ["isLock unknown"], raw: { episodeId: "4" }, trace: null }),
+      paid: false,
+      guessedLock: true,
+    },
+    episodeInput(5, "failed-rate-limited", "rate limited (HTTP 429) by NetShort's video server: wait 30-60 minutes before trying again", {
+      raw: { episodeId: "5" },
+    }),
+  ]);
+  const report = buildReport(input([dramabox, netshort]));
+  const [db, ns] = /** @type {Record<string, any>[]} */ (report["series"]);
+  assert.deepEqual(
+    db["not_downloaded"].map((/** @type {Record<string, unknown>} */ entry) => entry["probable_cause"]),
+    [w("DramaBox", SITE_NOT_LISTED_CAUSE), `${w("DramaBox", SITE_LOCKED_CAUSE_PREFIX)}unlock=false${w("DramaBox", SITE_LOCKED_CAUSE_SUFFIX)}`],
+  );
+  assert.deepEqual(
+    ns["not_downloaded"].map((/** @type {Record<string, unknown>} */ entry) => entry["probable_cause"]),
+    [`${w("NetShort", SITE_GUESSED_LOCKED_CAUSE_PREFIX)}isLock unknown${w("NetShort", SITE_GUESSED_LOCKED_CAUSE_SUFFIX)}`, w("NetShort", SITE_RATE_LIMITED_CAUSE)],
+  );
+  const summary = /** @type {string[]} */ (report["summary"]);
+  assert.equal(summary.length, 4);
+  assert.equal(summary[0], `The Racer: E03 failed-unavailable — not in DramaBox's list — probable cause: ${w("DramaBox", SITE_NOT_LISTED_CAUSE)}`);
+  for (const line of summary) assert.doesNotMatch(line, /TikTok|tiktok\.com|session/i, line);
+  // a TikTok drama's rows in the same report keep TikTok's words
+  const mixed = buildReport(input([dramabox, seriesInput(SERIES_ID, "One", [episodeInput(7, "failed-unavailable", NOT_LISTED_MESSAGE, { trace: null })])]));
+  const [, tt] = /** @type {Record<string, any>[]} */ (mixed["series"]);
+  assert.equal(tt["not_downloaded"][0]["probable_cause"], NOT_LISTED_CAUSE);
 });

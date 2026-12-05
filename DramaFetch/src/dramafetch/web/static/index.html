@@ -158,7 +158,7 @@
 <body>
 <header>
   <h1>DramaFetch</h1>
-  <p class="tagline">Download the TikTok short-drama episodes your account can already watch, a whole series at a time, for personal offline viewing.</p>
+  <p class="tagline">Download the TikTok short-drama episodes your account can already watch — and the free episodes of DramaBox and NetShort dramas — a whole series at a time, for personal offline viewing.</p>
 </header>
 
 <main>
@@ -186,7 +186,7 @@
              placeholder="https://www.tiktok.com/shortdrama/episode/7675706520839033876/8">
       <button type="submit" id="resolve-btn" class="primary">Resolve</button>
     </form>
-    <p class="hint">The long number is the series id; the trailing number is only the episode you were watching. Resolving opens TikTok in a browser on this machine and usually takes 10–40 s; the list is kept for 15 minutes, so downloading right after it costs no second visit (<strong>Refresh list</strong> fetches it again). Then <strong>Download all available</strong> is one click — every free episode, and every paid one your own TikTok account has unlocked (<strong>paid · unlocked</strong>: downloaded with your session, like a free one) — and every episode it downloads gets a <strong>Save</strong> link for this device. Covers are embedded in the video by default (<code>serve --thumbnail both</code> saves a separate image as well); the <strong>Cover</strong> link gives you the embedded one, or the file saved next to the video.</p>
+    <p class="hint">The long number is the series id; the trailing number is only the episode you were watching. Resolving opens TikTok in a browser on this machine and usually takes 10–40 s. A DramaBox or NetShort link opens no browser: one page of the site is read, in a few seconds. The list is kept for 15 minutes, so downloading right after it costs no second visit (<strong>Refresh list</strong> fetches it again). Then <strong>Download all available</strong> is one click — every free episode, and every paid one your own TikTok account has unlocked (<strong>paid · unlocked</strong>: downloaded with your session, like a free one) — and every episode it downloads gets a <strong>Save</strong> link for this device. Covers are embedded in the video by default (<code>serve --thumbnail both</code> saves a separate image as well); the <strong>Cover</strong> link gives you the embedded one, or the file saved next to the video.</p>
     <p id="resolve-status" class="status" role="status" aria-live="polite"></p>
   </section>
 
@@ -229,7 +229,8 @@
     <div class="toolbar">
       <button type="button" id="download-all-btn" class="primary">Download all available</button>
       <button type="button" id="download-btn">Download selected</button>
-      <span class="muted">Locked episodes — ones your account has not unlocked — are skipped unless you tick them; ticked, TikTok is asked with your session and decides (it usually serves nothing), and nothing is ever unlocked. To get one, unlock it in the TikTok app, export fresh cookies and press <strong>Refresh list</strong>.</span>
+      <span class="muted" id="locked-note">Locked episodes — ones your account has not unlocked — are skipped unless you tick them; ticked, TikTok is asked with your session and decides (it usually serves nothing), and nothing is ever unlocked. To get one, unlock it in the TikTok app, export fresh cookies and press <strong>Refresh list</strong>.</span>
+      <span class="muted hidden" id="site-locked-note"></span>
     </div>
     <p id="download-status" class="status" role="status" aria-live="polite"></p>
   </section>
@@ -288,7 +289,7 @@
 </main>
 
 <footer>
-  <p class="legal">DramaFetch is for personal, offline viewing of episodes that your own TikTok account can already watch. It does not unlock paid episodes and does not bypass DRM or access controls; locked episodes are listed and skipped. Downloading may breach TikTok's Terms of Service, and the videos belong to their creators and studios — you are responsible for how you use this tool.</p>
+  <p class="legal">DramaFetch is for personal, offline viewing of episodes that your own TikTok, DramaBox or NetShort account — or, for their free episodes, any visitor — can already watch. It does not unlock paid episodes and does not bypass DRM or access controls; locked episodes are listed and skipped. Downloading may breach the Terms of Service of TikTok, DramaBox or NetShort, and the videos belong to their creators and studios — you are responsible for how you use this tool.</p>
 </footer>
 
 <script>
@@ -528,7 +529,8 @@
     clear(meta);
     meta.appendChild(el('strong', { text: series.display_name || ('series ' + series.series_id) }));
     var count = series.episodes.length + ' episode' + (series.episodes.length === 1 ? '' : 's') + ' listed';
-    if (series.total_hint) { count += ' (TikTok announces ' + series.total_hint + ')'; }
+    // 5.1.0: the site whose count it is — "TikTok", "DramaBox", "NetShort" (the server's site_name).
+    if (series.total_hint) { count += ' (' + (series.site_name || 'TikTok') + ' announces ' + series.total_hint + ')'; }
     if (series.on_disk_count) { count += ', ' + series.on_disk_count + ' already on disk'; }
     meta.appendChild(document.createTextNode(' — ' + count + ' — series id '));
     meta.appendChild(el('code', { text: series.series_id }));
@@ -548,15 +550,30 @@
     clear(warnings);
     series.warnings.forEach(function (text) { warnings.appendChild(el('li', { text: text })); });
 
+    // 5.1.0: a DramaBox or NetShort drama — DramaFetch never asks the site for a locked episode
+    // (models.skips_locked), so its locked rows cannot be ticked and the note is the site's;
+    // TikTok's locked rows and note stay as they are.
+    var site = series.site && series.site !== 'tiktok' ? (series.site_name || series.site) : null;
+    var neverAsked = site === null ? '' : 'DramaFetch never asks ' + site + ' for a locked episode';
+    $('locked-note').classList.toggle('hidden', site !== null);
+    var siteNote = $('site-locked-note');
+    siteNote.textContent = site === null ? '' : 'Locked episodes are skipped: ' + neverAsked +
+      ', and nothing is ever unlocked. Watch them in the ' + site + ' app.';
+    siteNote.classList.toggle('hidden', site === null);
+
     var tbody = $('episodes').getElementsByTagName('tbody')[0];
     clear(tbody);
     series.episodes.forEach(function (episode) {
       var id = 'ep-' + episode.number;
       var checkbox = el('input', { type: 'checkbox', id: id, 'data-number': String(episode.number) });
       if (episode.locked) { checkbox.setAttribute('data-locked', '1'); } else { checkbox.checked = true; }
+      if (episode.locked && site !== null) { checkbox.disabled = true; checkbox.title = neverAsked; }
       checkbox.addEventListener('change', updateSelectionCount);
-      // The cover the episode list carries; the browser loads it like TikTok's own page would, with
-      // no referrer and no credentials, and the cell simply stays empty when it fails to load.
+      // The cover TikTok's episode list carries; the browser loads it as TikTok's own page would,
+      // with no referrer (its own cookies for TikTok's image host, if it holds any, go with it, as
+      // on TikTok's pages), and the cell simply stays empty when it fails to load. A DramaBox or
+      // NetShort episode comes without one (5.1.0: nothing of a site is ever asked from here —
+      // each free episode's cover is fetched once, after its video, into its file).
       var coverCell = el('td', { className: 'cover-cell', 'data-label': 'Cover' });
       if (isHttpUrl(episode.cover_url)) {
         var cover = el('img', { className: 'cover', loading: 'lazy', referrerpolicy: 'no-referrer', alt: '', src: episode.cover_url });
@@ -622,7 +639,11 @@
     var button = $('resolve-btn');
     button.disabled = true;
     $('series-card').classList.add('hidden');
-    setStatus($('resolve-status'), 'Resolving… a browser is opening TikTok; this usually takes 10–40 s.');
+    // 5.1.0: a DramaBox or NetShort link opens no browser — one page of the site is read (the
+    // server decides what the link is; this only words the wait).
+    setStatus($('resolve-status'), /dramabox|netshort/i.test(url)
+      ? 'Resolving… reading one page of the site; this usually takes a few seconds.'
+      : 'Resolving… a browser is opening TikTok; this usually takes 10–40 s.');
     var body = refresh ? { url: url, refresh: true } : { url: url };
     api('POST', '/api/resolve', body).then(function (series) {
       var note = series.from_cache ? 'Resolved from the list fetched at ' + clockTime(series.resolved_at) + ' (kept for 15 minutes).' : 'Resolved.';

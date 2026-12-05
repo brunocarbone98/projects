@@ -400,9 +400,26 @@ def test_version_help_and_no_command(capsys):
     out = capsys.readouterr().out
     for command in ("info", "download", "video", "doctor", "serve"):
         assert command in out
-    assert "locked episodes are listed and skipped" in out  # the legal notice is the epilog
+    # the legal notice is the epilog, wrapped to the terminal's width: read its words, not its lines
+    assert "locked episodes are listed and skipped" in " ".join(out.split())
     assert cli.main([]) == 2
     assert cli.main(["bogus"]) == 2
+
+
+def test_the_legal_notice_is_the_readmes_verbatim_in_the_cli_and_the_web_page():
+    """The legal notice is part of the Scope (``DramaFetch/CLAUDE.md``): the README's, word for
+    word, in the CLI's ``--help`` epilog and in the web UI's footer — 5.1.0's names DramaBox and
+    NetShort. The extension's copies (both locales, the page's footer) are
+    ``extension/tests/locales.test.js``'s to compare."""
+    root = Path(__file__).resolve().parents[1]
+    readme = (root / "README.md").read_text(encoding="utf-8")
+    match = re.search(r"^> \*\*Legal notice\.\*\* (.+)$", readme, re.MULTILINE)
+    assert match is not None, "the README's legal notice"
+    notice = match.group(1)
+    assert "DramaBox or NetShort" in notice
+    assert notice == cli.LEGAL_NOTICE
+    page = root / "src" / "dramafetch" / "web" / "static" / "index.html"
+    assert f'<p class="legal">{notice}</p>' in page.read_text(encoding="utf-8")
 
 
 @pytest.mark.parametrize(

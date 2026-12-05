@@ -46,7 +46,13 @@ test("a refusal starts a 30-minute window that every action asks about", async (
   assert.equal(COOLDOWN_MINUTES, 30);
   assert.equal(await activeCooldown(store, { now: NOW }), null);
   const recorded = await recordBlock(store, "episode 2 failed-blocked:\n  blocked (HTTP 403)", "browser", { now: NOW });
-  assert.deepEqual(recorded, { until: NOW + 1800, reason: "episode 2 failed-blocked: blocked (HTTP 403)", source: "browser", recordedAt: NOW });
+  assert.deepEqual(recorded, {
+    until: NOW + 1800,
+    reason: "episode 2 failed-blocked: blocked (HTTP 403)",
+    source: "browser",
+    recordedAt: NOW,
+    site: null, // TikTok's refusal (5.1.0: a site's names it)
+  });
   assert.deepEqual(store.box.value, { until: NOW + 1800, reason: recorded.reason, source: "browser", recorded_at: NOW });
   assert.deepEqual(await activeCooldown(store, { now: NOW + 1799 }), recorded);
   assert.equal(await activeCooldown(store, { now: NOW + 1800 }), null);
@@ -86,6 +92,7 @@ test("reasons are collapsed and cut at 200 characters; a corrupt record is no co
     reason: "",
     source: "",
     recordedAt: null,
+    site: null,
   });
   const broken = { read: () => Promise.reject(new Error("storage gone")), write: () => undefined };
   assert.equal(await readCooldown(broken), null);

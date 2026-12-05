@@ -65,6 +65,7 @@
  */
 
 import { numbersText, reportLine } from "../lib/report.js";
+import { sourceName } from "../lib/sites/index.js";
 import { t } from "./i18n.js";
 
 /** What every DramaFetch notification id starts with (the worker answers only those). */
@@ -169,12 +170,14 @@ export function namedEpisodes(numbers) {
  * 3.0.1) too — `E03 was not asked for: TikTok's list made it look locked (plays 2 s of 3 s).` (the
  * hint for one episode), `E03, E17 were not asked for: TikTok's list made them look locked.` —, one
  * sentence per kind there is; each part at most {@link MAX_NAMED_EPISODES} named, then `and N more`.
+ * `source` is whose list it is (5.1.0, `sites/index.sourceName`: `E61 is not in DramaBox's list.`).
+ * @param {string} source
  * @param {readonly number[]} numbers at least one
  * @param {readonly number[]} [missing]
  * @param {GuessedEpisodes} [guessed]
  * @returns {string}
  */
-function episodesMessage(numbers, missing = [], guessed = { numbers: [], hint: "" }) {
+function episodesMessage(source, numbers, missing = [], guessed = { numbers: [], hint: "" }) {
   const notListed = new Set(missing);
   const notAsked = new Set(guessed.numbers);
   const failed = numbers.filter((number) => !notListed.has(number) && !notAsked.has(number));
@@ -183,10 +186,10 @@ function episodesMessage(numbers, missing = [], guessed = { numbers: [], hint: "
   /** @type {string[]} */
   const parts = [];
   if (failed.length > 0) parts.push(t(failed.length === 1 ? "alertRetryMessageOne" : "alertRetryMessage", [namedEpisodes(failed)]));
-  if (absent.length > 0) parts.push(t(absent.length === 1 ? "alertMissingMessageOne" : "alertMissingMessage", [namedEpisodes(absent)]));
-  if (free.length === 1 && guessed.hint !== "") parts.push(t("alertGuessedMessageOneHint", [namedEpisodes(free), guessed.hint]));
-  else if (free.length === 1) parts.push(t("alertGuessedMessageOne", [namedEpisodes(free)]));
-  else if (free.length > 1) parts.push(t("alertGuessedMessage", [namedEpisodes(free)]));
+  if (absent.length > 0) parts.push(t(absent.length === 1 ? "alertMissingMessageOne" : "alertMissingMessage", [namedEpisodes(absent), source]));
+  if (free.length === 1 && guessed.hint !== "") parts.push(t("alertGuessedMessageOneHint", [namedEpisodes(free), guessed.hint, source]));
+  else if (free.length === 1) parts.push(t("alertGuessedMessageOne", [namedEpisodes(free), source]));
+  else if (free.length > 1) parts.push(t("alertGuessedMessage", [namedEpisodes(free), source]));
   return parts.join(" ");
 }
 
@@ -194,20 +197,22 @@ function episodesMessage(numbers, missing = [], guessed = { numbers: [], hint: "
  * The ⚠ alert of a drama's episodes to retry: `⚠ <drama> — 3 episodes to retry` / `E03, E07, E12
  * did not download.` — or, for those TikTok's list lacked (3.0.1), `E61, E62 are not in TikTok's
  * list.`, and for the free ones DramaFetch only guessed were locked (3.0.1) `E03 was not asked for:
- * …` ({@link episodesMessage}); its **Retry** button is {@link notificationOptions}'.
+ * …` ({@link episodesMessage}, `seriesId` the drama's: whose list it is, 5.1.0); its **Retry**
+ * button is {@link notificationOptions}'.
+ * @param {string} seriesId
  * @param {string} name the drama's name, plain already
  * @param {readonly number[]} numbers at least one
  * @param {string | null} context
- * @param {readonly number[]} [missing] those of `numbers` TikTok's list lacked
+ * @param {readonly number[]} [missing] those of `numbers` its list lacked
  * @param {GuessedEpisodes} [guessed] those of `numbers` DramaFetch only guessed were locked
  * @returns {AlertTexts}
  */
-function retryTexts(name, numbers, context, missing = [], guessed = undefined) {
+function retryTexts(seriesId, name, numbers, context, missing = [], guessed = undefined) {
   const one = numbers.length === 1;
   return {
     kind: "retry",
     title: one ? t("alertRetryTitleOne", [name]) : t("alertRetryTitle", [name, numbers.length]),
-    message: episodesMessage(numbers, missing, guessed),
+    message: episodesMessage(sourceName(seriesId), numbers, missing, guessed),
     context,
   };
 }
@@ -274,7 +279,7 @@ export function dramaAlert(run, target, show, options = {}) {
   /** @param {string | null} context what the alert says as its context outside an automatic retry */
   const contextOf = (context) => (options.afterAutoRetry === true ? (stopped ?? t("alertAfterAutoRetry")) : context);
   if (target !== null && target.numbers.length > 0) {
-    return retryTexts(name, target.numbers, contextOf(stopped), target.missing ?? [], guessedOf(run, target, show));
+    return retryTexts(run.ref.seriesId, name, target.numbers, contextOf(stopped), target.missing ?? [], guessedOf(run, target, show));
   }
   if (report.complete) {
     const have = report.done + report.onDisk;
@@ -293,7 +298,8 @@ export function dramaAlert(run, target, show, options = {}) {
   const listShort = report.gaps.length > 0 || report.endedEarly === true || report.uncertain === true;
   return {
     kind: "incomplete",
-    title: t(listShort ? "alertListIncompleteTitle" : "alertIncompleteTitle", [name]),
+    // whose list may be incomplete (5.1.0): TikTok's, or the drama's site's
+    title: listShort ? t("alertListIncompleteTitle", [name, sourceName(run.ref.seriesId)]) : t("alertIncompleteTitle", [name]),
     message: plainText(show(run.error !== null ? run.error : reportLine(report))), // what the tab's report line shows
     context: contextOf(null),
   };
@@ -317,6 +323,7 @@ export function dramaAlert(run, target, show, options = {}) {
  */
 export function autoRetryAlert(run, target, guessed = { numbers: [], hint: "" }) {
   const name = nameOf(run);
+  const source = sourceName(run.ref.seriesId); // whose list it is (5.1.0)
   const numbers = target.numbers;
   const one = numbers.length === 1;
   const missing = target.missing ?? [];
@@ -324,10 +331,10 @@ export function autoRetryAlert(run, target, guessed = { numbers: [], hint: "" })
   // that DramaFetch tries once more on its own
   const retried =
     missing.length > 0
-      ? `${episodesMessage(numbers, missing)} ${t("alertAutoRetryAgain")}`
+      ? `${episodesMessage(source, numbers, missing)} ${t("alertAutoRetryAgain")}`
       : t(one ? "alertAutoRetryMessageOne" : "alertAutoRetryMessage", [namedEpisodes(numbers)]);
   // 3.0.1 (D8): the free episodes not asked for, after it — not retried on their own
-  const message = guessed.numbers.length > 0 ? `${retried} ${episodesMessage(guessed.numbers, [], guessed)}` : retried;
+  const message = guessed.numbers.length > 0 ? `${retried} ${episodesMessage(source, guessed.numbers, [], guessed)}` : retried;
   return {
     kind: "autoretry",
     title: one ? t("alertAutoRetryTitleOne", [name]) : t("alertAutoRetryTitle", [name, numbers.length]),
@@ -361,7 +368,7 @@ function targetName(target) {
  */
 export function notRetriedAlert(target, reason, show, hints = []) {
   const context = t("alertAutoRetryNotRun", [plainText(show(reason))]);
-  return retryTexts(targetName(target), target.numbers, context, target.missing ?? [], guessedIn(target, hints, show));
+  return retryTexts(target.seriesId, targetName(target), target.numbers, context, target.missing ?? [], guessedIn(target, hints, show));
 }
 
 /**
@@ -378,7 +385,7 @@ export function notRetriedAlert(target, reason, show, hints = []) {
  * @returns {AlertTexts}
  */
 export function stoppedRetryAlert(target, reason, show, hints = []) {
-  return retryTexts(targetName(target), target.numbers, plainText(show(reason)), target.missing ?? [], guessedIn(target, hints, show));
+  return retryTexts(target.seriesId, targetName(target), target.numbers, plainText(show(reason)), target.missing ?? [], guessedIn(target, hints, show));
 }
 
 /**

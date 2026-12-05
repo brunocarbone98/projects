@@ -75,6 +75,21 @@ test("two links on one line are refused, never read as the first with the second
   ]) {
     assert.throws(() => parseInput(line), /^UnsupportedUrlError: Not a TikTok short-drama or video URL/, line);
   }
+  // 5.1.0: nor any other site's address DramaFetch reads — a DramaBox or NetShort link glued to a
+  // TikTok link is refused, never read as TikTok's drama with the site's dropped without a word
+  for (const first of [`https://www.tiktok.com/shortdrama/episode/${ID}/1?is_from_webapp=1`, `https://www.tiktok.com/shortdrama/${ID}#top`, "https://www.tiktok.com/@user/video/7699400000000000001?lang=en"]) {
+    for (const second of [
+      "https://www.dramabox.com/drama/42000026799/x",
+      "https://dramabox.com/es/video/42000026799_x/701576084_Episode-9",
+      "https://www.dramaboxdb.com/movie/42000026799",
+      "https://netshort.com/full-episodes/full-throttle-with-my-rival-2103011204422307841",
+      "HTTPS://WEB.NETSHORT.COM/es/episode/x-2103011204468445186",
+    ]) {
+      assert.throws(() => parseInput(first + second), /^UnsupportedUrlError: Not a TikTok short-drama or video URL/, first + second);
+      assert.deepEqual(parseSeriesList(first + second).refs, [], first + second); // the box queues nothing
+      assert.throws(() => parseInput(`${second}?next=${first}`), UnsupportedUrlError); // the other way round
+    }
+  }
   // the host's name alone, or an encoded address, is a query like any other
   assert.equal(parseInput(`https://www.tiktok.com/shortdrama/episode/${ID}/1?ref=tiktok.com`).kind, "series");
   assert.equal(parseInput(`https://www.tiktok.com/shortdrama/episode/${ID}/1?u=https%3A%2F%2Fwww.tiktok.com%2Fx`).kind, "series");

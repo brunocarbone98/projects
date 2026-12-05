@@ -37,6 +37,8 @@ import { librarySortOf, libraryOf, storedHandle } from "../lib/library.js";
 import { DEFAULT_NAME_FORMAT, QUALITY_MODES, THUMBNAIL_MODES } from "../lib/messages.js";
 import { nameFormatProblem } from "../lib/naming.js";
 import { PACES, PACING_DEFAULTS, PacingState, pacingOptions, pacingProblem } from "../lib/pacing.js";
+import { hostPermissions } from "../lib/sites/base.js";
+import { SITES } from "../lib/sites/index.js";
 
 /** The keys of `chrome.storage.local` (the test harness reads some of them). */
 export const SETTINGS_KEY = "settings";
@@ -89,6 +91,10 @@ export const RETIRED_HISTORY_KEY = "history";
  * @property {number} [existenceDelayMs] the wait after asking Chrome to re-check its files (300 ms)
  * @property {number} [existenceRateLimitS] Chrome's 10 s between two such checks, which a job's
  *   first look at the downloads waits out; 0: never wait (tests that delete no file)
+ * @property {Record<string, string>} [siteBaseUrls] 5.1.0: a site's real origin — one of
+ *   {@link SITE_ORIGINS}, the origins of the sites' host permissions — → the test server serving it
+ *   (`DiscoveryOptions.site_base_urls`); with a map in force, an origin it does not name is never
+ *   requested
  *
  * @typedef {object} StoredPacing The run's pacing as stored (wall-clock seconds).
  * @property {PacingState} pacing
@@ -129,6 +135,17 @@ const TEST_NUMBER_KEYS = /** @type {const} */ ([
   "existenceDelayMs",
   "existenceRateLimitS",
 ]);
+
+/**
+ * The real origins of the sites DramaFetch reads besides TikTok (5.1.0): the host each reads its
+ * pages on, their videos' and covers' hosts (`sites/base.hostPermissions`) — the only keys
+ * {@link TestSettings}' `siteBaseUrls` may map.
+ */
+export const SITE_ORIGINS = Object.freeze(
+  Object.values(SITES).flatMap((site) => hostPermissions(site).map((pattern) => pattern.replace(/\/\*$/, ""))),
+);
+/** A test server's base: `http(s)://host[:port]`, nothing after it. */
+const BASE_URL_RE = /^https?:\/\/[^/?#\s]+$/i;
 
 /**
  * Whether this copy of the extension is the test harness' (`dramafetch_test: true` in its
@@ -252,8 +269,18 @@ export function parseTestSettings(raw) {
   /** @type {TestSettings} */
   const parsed = {};
   if (!isRecord(raw)) return parsed;
-  if (typeof raw["baseUrl"] === "string" && /^https?:\/\/[^/?#\s]+$/i.test(raw["baseUrl"].replace(/\/+$/, ""))) {
+  if (typeof raw["baseUrl"] === "string" && BASE_URL_RE.test(raw["baseUrl"].replace(/\/+$/, ""))) {
     parsed.baseUrl = raw["baseUrl"].replace(/\/+$/, "");
+  }
+  const siteBases = raw["siteBaseUrls"];
+  if (isRecord(siteBases)) {
+    /** @type {Record<string, string>} */
+    const map = {};
+    for (const [origin, base] of Object.entries(siteBases)) {
+      const trimmed = typeof base === "string" ? base.replace(/\/+$/, "") : "";
+      if (SITE_ORIGINS.includes(origin) && BASE_URL_RE.test(trimmed)) map[origin] = trimmed;
+    }
+    if (Object.keys(map).length > 0) parsed.siteBaseUrls = map;
   }
   for (const key of TEST_NUMBER_KEYS) {
     const value = raw[key];

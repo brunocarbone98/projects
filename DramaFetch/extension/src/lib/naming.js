@@ -15,7 +15,7 @@
  * `manifest.episode_stem` exactly (`tests/test_extension_parity.py`).
  */
 
-import { DEFAULT_NAME_FORMAT, PY_SPACE, pyHead, pyLen, pyRepr, pyRstrip, pyStrip } from "./messages.js";
+import { DEFAULT_NAME_FORMAT, PY_SPACE, folderTag, pyHead, pyLen, pyRepr, pyRstrip, pyStrip } from "./messages.js";
 
 /** The placeholders a name format may use (in braces); anything else in braces is refused. */
 export const NAME_PLACEHOLDERS = Object.freeze(/** @type {const} */ (["series", "number", "n", "title", "id"]));
@@ -263,14 +263,16 @@ export function displayName(name, seriesId) {
 
 /**
  * The series folder name `<name> [<series id>]` — the id keeps renamed series apart, as in
- * `manifest.series_dir` — capped at `maxLen` characters in all (the name is cut, never the id).
+ * `manifest.series_dir` — capped at `maxLen` characters in all (the name is cut, never the id). A
+ * site's drama (5.1.0) ends with `[<site>-<id>]` (`messages.folderTag`: `[dramabox-42000026799]`,
+ * no colon for Windows), so its ids never meet TikTok's.
  * @param {string} name the series' display name ({@link displayName})
  * @param {string} seriesId
  * @param {{maxLen?: number, chromeSafe?: boolean}} [options]
  * @returns {string}
  */
 export function seriesFolder(name, seriesId, options = {}) {
-  const suffix = ` [${seriesId}]`;
+  const suffix = ` [${folderTag(seriesId)}]`;
   const room = Math.max(1, (options.maxLen ?? MAX_FOLDER_LEN) - suffix.length);
   const safe = (options.chromeSafe ?? true) ? chromeSafeFilename : safeFilename;
   return `${safe(name, room)}${suffix}`;

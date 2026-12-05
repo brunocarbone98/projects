@@ -42,13 +42,17 @@ class Cooldown:
     """A recorded refusal: TikTok is not contacted again before ``until`` (seconds since the epoch).
 
     ``source`` is where the refusal was met: ``"yt-dlp"``, ``"browser"``, ``"discovery"`` or
-    ``"web"``. ``recorded_at`` is when it was met (None for a cooldown built by hand).
+    ``"web"`` — or a site (``"dramabox"``). ``recorded_at`` is when it was met (None for a
+    cooldown built by hand). ``site`` (5.1.0) is the name of the site DramaFetch reads besides
+    TikTok that refused (``"DramaBox"``), None for TikTok's refusal: there is ONE window, and a
+    refusal by any site keeps every site waiting.
     """
 
     until: float
     reason: str
     source: str
     recorded_at: float | None = None
+    site: str | None = None
 
     @property
     def started(self) -> float:
@@ -85,9 +89,16 @@ def cooldown_path() -> Path:
 
 
 def record_block(
-    reason: str, source: str, *, now: float | None = None, minutes: int = COOLDOWN_MINUTES
+    reason: str,
+    source: str,
+    *,
+    now: float | None = None,
+    minutes: int = COOLDOWN_MINUTES,
+    site: str | None = None,
 ) -> Cooldown:
-    """Record a refusal: TikTok is not contacted again for ``minutes`` from ``now``.
+    """Record a refusal: TikTok is not contacted again for ``minutes`` from ``now`` — nor any
+    site DramaFetch reads besides it (5.1.0: one window; ``site`` names the site that refused,
+    None for TikTok).
 
     A newer refusal replaces an older cooldown (the window restarts). The file is written
     atomically (``cooldown.json.tmp`` then ``os.replace``); when it cannot be written the cooldown
@@ -99,13 +110,16 @@ def record_block(
         reason=_clean_reason(reason),
         source=str(source),
         recorded_at=recorded_at,
+        site=_clean_site(site),
     )
-    payload = {
+    payload: dict[str, object] = {
         "until": cooldown.until,
         "reason": cooldown.reason,
         "source": cooldown.source,
         "recorded_at": recorded_at,
     }
+    if cooldown.site is not None:
+        payload["site"] = cooldown.site
     path = cooldown_path()
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -132,11 +146,13 @@ def read_cooldown() -> Cooldown | None:
         return None
     reason = raw.get("reason")
     source = raw.get("source")
+    site = raw.get("site")
     return Cooldown(
         until=until,
         reason=_clean_reason(reason) if isinstance(reason, str) else "",
         source=source if isinstance(source, str) else "",
         recorded_at=_as_epoch(raw.get("recorded_at")),
+        site=_clean_site(site) if isinstance(site, str) else None,
     )
 
 
@@ -166,13 +182,25 @@ def cooldown_summary(cooldown: Cooldown, *, now: float | None = None) -> str:
 
 
 def cooldown_message(cooldown: Cooldown, *, now: float | None = None) -> str:
-    """The full explanation the CLI prints and the web UI returns, naming the file to delete."""
+    """The full explanation the CLI prints and the web UI returns, naming the file to delete. A
+    site's refusal (5.1.0, ``Cooldown.site``) names that site, and says that no site is contacted
+    meanwhile; TikTok's reads as before."""
+    who, whom = (cooldown.site, "any site") if cooldown.site else ("TikTok", "TikTok")
     return (
-        f"TikTok refused a request at {clock_time(cooldown.started)} ({cooldown.reason}); "
+        f"{who} refused a request at {clock_time(cooldown.started)} ({cooldown.reason}); "
         f"DramaFetch waits until {clock_time(cooldown.until)} "
-        f"({cooldown.minutes_left(now)} min left) before contacting TikTok again "
+        f"({cooldown.minutes_left(now)} min left) before contacting {whom} again "
         f"— delete {cooldown_path()} to lift it, at your own risk"
     )
+
+
+def _clean_site(site: str | None) -> str | None:
+    """A site's name as the cooldown keeps it: letters and digits only (``DramaBox``), at most
+    40; anything else is no site."""
+    if site is None:
+        return None
+    cleaned = re.sub(r"[^0-9A-Za-z]", "", site)[:40]
+    return cleaned or None
 
 
 def _clean_reason(reason: str) -> str:

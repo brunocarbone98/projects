@@ -39,9 +39,23 @@
  * {@link RefreshRecord} per in-run re-discovery, in the episode's {@link EpisodeTrace}
  * ({@link Downloader.traceOf}). Recording only: the same requests, the same order, the same
  * decisions and messages as without it.
+ *
+ * 5.1.0: an episode of DramaBox or NetShort (`lib/sites`) goes through the port of
+ * `downloader_site.SiteDownloader` instead ({@link Downloader.downloadFromSite}): a locked one —
+ * the site's lock or a guessed one — is never asked for, **Also ask for locked episodes** or not;
+ * every address passes THE gate (`sites/base.checkMedia`: free, https on the site's video host, the
+ * episode's own record, not expiring within 30 minutes); the episode's own page is read when the
+ * gate says a fresh record cures it — the read the episode needs (NetShort's episode N ≥ 2) and at
+ * most ONE fresh read more (an address about to expire, or one the video host refused with
+ * 403/404/410: "not this address", never a cooldown), each after the list-page pause; a refusal of
+ * that page (429, 403, a block page, a human check) is a stop with the cooldown. The media and the
+ * cover are fetched through the site network the page hands in (`app/sitediscovery.js`:
+ * `credentials: "omit"`, no Referer, at most one same-origin redirect) and every body meets the
+ * very checks above ({@link Downloader.judgeAnswer}, shared with TikTok's path); the cover comes
+ * from the site's image hosts only.
  */
 
-import { accessOf, listedSizes, playUrlCandidates, urlExpiry } from "../lib/catalog.js";
+import { accessOf, isLocked, listedSizes, playUrlCandidates, urlExpiry } from "../lib/catalog.js";
 import {
   DONE,
   DRM_MARK,
@@ -53,6 +67,7 @@ import {
   INCOMPLETE_PREFIX,
   MEDIA_RATE_LIMIT_MESSAGE,
   SKIPPED_EXISTS,
+  SKIPPED_LOCKED,
   TIKTOK_BASE_URL,
   UNAVAILABLE_MESSAGE,
   shortServedMessage,
@@ -72,8 +87,25 @@ import {
   verifyVideo,
 } from "../lib/mp4.js";
 import { downloadFilename, episodeStem, fileBaseName } from "../lib/naming.js";
-import { EXPIRY_MARGIN_S, MAX_GETS_PER_EPISODE, sleepSeconds } from "../lib/pacing.js";
+import { EXPIRY_MARGIN_S, MAX_GETS_PER_EPISODE, PAGE_DELAY_S, defaultRng, pagePause, sleepSeconds } from "../lib/pacing.js";
 import { lockedResult } from "../lib/report.js";
+import {
+  GATE_LOCKED,
+  GATE_NO_URL,
+  SOURCE_NONE,
+  checkMedia,
+  coverHostText,
+  httpsOn,
+  lockedInRecordText,
+  lockedMessage,
+  mediaRateLimitedText,
+  noUsableUrlText,
+  pageStatusText,
+  refusal,
+  unavailableText,
+  urlHost,
+} from "../lib/sites/base.js";
+import { siteOfSeries } from "../lib/sites/index.js";
 import { ChallengeError, DiscoveryError, LoginRequiredError, RateLimitedError } from "./discovery.js";
 import { RedirectRefused, fetchFollowing, hostOf, isRedirect, pageRedirects } from "./redirects.js";
 
@@ -91,8 +123,9 @@ export const IDLE_TIMEOUT_MS = 120_000;
  */
 export const REFERER_RULE_ID = 1;
 /**
- * The domains of the manifest's host permissions, exactly (the rule's `requestDomains`; a unit test
- * compares them with `manifest.json`): every host the extension may contact is covered by the rule.
+ * The domains of the manifest's TikTok host permissions, exactly (the rule's `requestDomains`; a
+ * unit test compares them with `manifest.json`): every TikTok host the extension may contact is
+ * covered by the rule. DramaBox's and NetShort's hosts (5.1.0) get none: no Referer for them.
  */
 export const TIKTOK_DOMAINS = Object.freeze([
   "tiktok.com",
@@ -138,6 +171,13 @@ const LISTED_SIZE_TOLERANCE = 0.005;
 const DURATION_REASON_RE = /^duration (\d+) s, expected (\d+) s$/;
 /** The video passed every check and Chrome saved it. */
 export const ATTEMPT_SAVED = "saved";
+/** The largest video of a site read into memory (`net.MAX_MEDIA_BYTES`: the sites' episodes are 10-30 MB). */
+export const MAX_MEDIA_BYTES = 768 * 1024 * 1024;
+/** The largest site cover read (`downloader_site._MAX_COVER_READ`); what is kept is {@link MAX_COVER_BYTES}. */
+export const MAX_SITE_COVER_READ = 2 * MAX_COVER_BYTES;
+/** What a site's video request accepts (`net.MEDIA_ACCEPT`), and its cover request (`net.COVER_ACCEPT`). */
+export const MEDIA_ACCEPT = "*/*";
+export const COVER_ACCEPT = "image/*,*/*";
 /** The video passed every check and the save failed; `not saved: <message>`. */
 export const ATTEMPT_NOT_SAVED_PREFIX = "not saved: ";
 
@@ -689,9 +729,20 @@ export async function saveFile(bytes, mime, filename, api = chrome.downloads) {
  * @property {number} [idleMs]
  * @property {import("./redirects.js").RedirectTracker | null} [redirects] where the redirects of its
  *   requests are learnt (default: the page's tracker, `pageRedirects()`); null: none is followed
+ * @property {import("./sitediscovery.js").SiteNet} [siteNet] 5.1.0: the network of DramaBox and
+ *   NetShort (`sitediscovery.siteNetwork`): a site's episode is fetched through it alone; without
+ *   one, a site's episode fails with no request
+ * @property {(seconds: number) => Promise<void>} [sleep] the pause before a site episode's own page
+ *   is read (the page's cancellable sleep)
+ * @property {import("../lib/pacing.js").Rng} [rng]
+ * @property {number} [pageDelayS] the list-page pause before a site page read (0.8 s; test mode only
+ *   lower)
  */
 
-/** Downloads one episode at a time from the play URLs its item carries (`BrowserDownloader`). */
+/**
+ * Downloads one episode at a time from the play URLs its item carries (`BrowserDownloader`) — or,
+ * for a DramaBox or NetShort episode, from its site (`SiteDownloader`, 5.1.0).
+ */
 export class Downloader {
   /** @param {DownloaderConfig} config */
   constructor(config) {
@@ -700,6 +751,10 @@ export class Downloader {
     this.fetch = config.fetch ?? ((input, init) => fetch(input, init));
     this.save = config.save ?? ((bytes, mime, filename) => saveFile(bytes, mime, filename));
     this.redirects = config.redirects === undefined ? pageRedirects() : config.redirects;
+    this.sleep = config.sleep ?? ((/** @type {number} */ seconds) => sleepSeconds(seconds));
+    this.rng = config.rng ?? defaultRng;
+    /** a site episode's own pages read so far (each one a fresh record; `SiteDownloader.page_reads`) */
+    this.pageReads = 0;
     /** @type {Map<string, Map<string, Record<string, unknown>>>} series id → item id → its newest fresh item */
     this.freshItems = new Map();
     /** @type {Set<string>} series whose re-discovery failed in this run: never asked again */
@@ -791,12 +846,16 @@ export class Downloader {
   /**
    * Whether this run asks TikTok for the episode: one the session may play, or a locked one with
    * `includeLocked` — or (3.0.1, `askGuessed`) one DramaFetch's own rules only guessed was locked
-   * (`Episode.guessedLock`). Every other locked episode is skipped without a request.
-   * @param {{access: string, guessedLock?: boolean}} episode
+   * (`Episode.guessedLock`). Every other locked episode is skipped without a request. A locked
+   * episode of DramaBox or NetShort is never asked for (5.1.0, `models.skips_locked`): neither
+   * `includeLocked` nor `askGuessed` reaches a site.
+   * @param {{access: string, guessedLock?: boolean, seriesId?: string}} episode
    * @returns {boolean}
    */
   asks(episode) {
-    if (episode.access !== "locked" || this.config.includeLocked) return true;
+    if (episode.access !== "locked") return true;
+    if (episode.seriesId !== undefined && siteOfSeries(episode.seriesId) !== null) return false;
+    if (this.config.includeLocked) return true;
     return this.config.askGuessed === true && episode.guessedLock === true;
   }
 
@@ -822,11 +881,16 @@ export class Downloader {
    */
   async download(episode, context) {
     this.traces.set(traceKey(episode), { attempts: [], refreshes: [] }); // a fresh trace per download
-    if (!this.asks(episode)) return lockedResult(episode);
+    const site = siteOfSeries(episode.seriesId);
+    if (!this.asks(episode)) {
+      if (site === null) return lockedResult(episode);
+      // a site's words, and under includeLocked that DramaFetch never asks the site for it
+      return failure(episode, SKIPPED_LOCKED, lockedMessage(site, episode, { includeLocked: this.config.includeLocked }));
+    }
     const existing = this.existingResult(episode, context);
     if (existing !== null) return existing;
     try {
-      return await this.downloadEpisode(episode, context);
+      return site !== null ? await this.downloadFromSite(site, episode, context) : await this.downloadEpisode(episode, context);
     } catch (error) {
       // the user's Stop; a fresh list the page refused because a write was refused: no request
       // went out, so this is the run's storage stop, never a failed attempt
@@ -884,9 +948,7 @@ export class Downloader {
         attempt = last ?? attempt;
       }
     }
-    if (attempt.unavailable) return failure(episode, FAILED_UNAVAILABLE, `${UNAVAILABLE_MESSAGE} (${attempt.reason})`);
-    if (attempt.incomplete) return failure(episode, FAILED, `${INCOMPLETE_PREFIX}${attempt.reason}`);
-    return failure(episode, FAILED, `download failed: ${attempt.reason}`);
+    return failureOf(episode, attempt, UNAVAILABLE_MESSAGE);
   }
 
   /**
@@ -949,91 +1011,132 @@ export class Downloader {
             : `${ATTEMPT_NO_RESPONSE_PREFIX}${oneLine(error)}`;
         break;
       }
-      const status = response.status;
-      record.http_status = status;
-      record.content_type = response.headers.get("content-type");
-      record.content_length = contentLength(response.headers);
-      if (status === 429) {
-        await response.body?.cancel().catch(() => undefined);
-        record.outcome = ATTEMPT_RATE_LIMITED;
-        return { result: failure(episode, FAILED_RATE_LIMITED, MEDIA_RATE_LIMIT_MESSAGE), last: null };
-      }
-      if (status !== 200) {
-        await response.body?.cancel().catch(() => undefined);
-        last = { reason: `HTTP ${status} from ${host}`, unavailable: DENIED_STATUSES.has(status) };
-        record.outcome = `${ATTEMPT_HTTP_PREFIX}${status}`;
-        if (DENIED_STATUSES.has(status)) continue;
-        break; // the server failing, not this URL: no next mirror, no fresh list
-      }
-      const contentType = response.headers.get("content-type") ?? "";
-      const announced = contentLength(response.headers);
-      /** @type {Uint8Array} */
-      let body;
-      try {
-        body = await readBody(response, { idleMs: this.config.idleMs });
-      } catch {
-        last = { reason: `truncated body (the transfer was cut short) from ${host}`, unavailable: false, incomplete: true };
-        record.outcome = `${ATTEMPT_TRUNCATED_PREFIX}the transfer was cut short)`;
-        break; // the network, not this URL: no next mirror, no fresh list
-      }
-      record.received_bytes = body.length;
-      if (announced !== null && announced !== body.length) {
-        last = {
-          reason: `truncated body (${body.length} of ${announced} bytes) from ${host}`,
-          unavailable: false,
-          incomplete: true,
-        };
-        record.outcome = `${ATTEMPT_TRUNCATED_PREFIX}${body.length} of ${announced} bytes)`;
-        break;
-      }
-      const problem = bodyProblem(body, contentType);
-      if (problem !== null) {
-        last = { reason: `${problem} from ${host}`, unavailable: true };
-        record.outcome = `${ATTEMPT_NOT_VIDEO_PREFIX}${problem}`;
-        continue;
-      }
-      const encrypted = drmProblem(body); // always: DramaFetch never keeps encrypted media
-      if (encrypted !== null) {
-        record.outcome = ATTEMPT_ENCRYPTED;
-        return { result: failure(episode, FAILED_UNAVAILABLE, encrypted), last: null };
-      }
-      const invalid = verifyVideo(body, episode.durationS); // always on: a bad file is never saved
-      if (invalid !== null) {
-        // the whole file by the list's size, a header that plays less: TikTok serves this episode
-        // short — named, never saved, never rewritten (the next listing decides again)
-        const served = servedShort(invalid, body.length, listedSizes(episode.raw));
-        if (served !== null) {
-          record.outcome = `${ATTEMPT_SHORT_HEADER_PREFIX}${served.actual} s of ${served.expected} s`;
-          const message = shortServedMessage(body.length, served.actual, served.expected);
-          return { result: failure(episode, FAILED_UNAVAILABLE, message), last: null };
-        }
-        record.outcome = `${ATTEMPT_VERIFY_FAILED_PREFIX}${invalid}`;
-        return { result: failure(episode, FAILED, `${INCOMPLETE_PREFIX}${invalid}`), last: null };
-      }
-      const kept = await this.keep(episode, context, body);
-      record.outcome = kept.status === DONE ? ATTEMPT_SAVED : `${ATTEMPT_NOT_SAVED_PREFIX}${kept.message}`;
-      return { result: kept, last: null };
+      const judged = await this.judgeAnswer(episode, context, response, host, record, {
+        rateLimitMessage: MEDIA_RATE_LIMIT_MESSAGE,
+        durationS: episode.durationS,
+        cover: (cover) => this.fetchCover(cover),
+        coverUrl: episode.coverUrl,
+      });
+      if ("result" in judged) return { result: judged.result, last: null };
+      last = judged.attempt;
+      if (judged.attempt.unavailable) continue; // not this URL: the next one
+      break; // the server failing, the network: no next mirror, no fresh list
     }
     return { result: null, last };
   }
 
   /**
-   * The verified video: the cover (one GET, unless `none`), embedded and/or kept as a file per
-   * the cover mode, then the save; DONE with `saved <name> (<n> MiB)` and the cover note.
+   * What one answer of a candidate URL decides, in this order (`fetched.status_outcome` and
+   * `fetched.body_outcome`, shared by TikTok's path and the sites' since 5.1.0): a 429 is
+   * FAILED_RATE_LIMITED with `options.rateLimitMessage` (a stop, and the cooldown); any other
+   * status an {@link Attempt} — `unavailable` for a denied one (403/404/410: the next candidate),
+   * else not (the server failing); then the body: a transfer cut off, or one shorter or longer
+   * than an identity-encoded `Content-Length`, is an incomplete attempt (no next mirror); a body
+   * that is no video an unavailable one; encrypted tracks FAILED_UNAVAILABLE with `DRM_MESSAGE`,
+   * nothing saved; a body `verifyVideo` refuses against `options.durationS` FAILED (or, the whole
+   * file by the list's size with a header that plays less, FAILED_UNAVAILABLE short-served),
+   * nothing saved; else {@link keep} — the cover through `options.cover`, the save. `maxBytes`
+   * (the sites': {@link MAX_MEDIA_BYTES}) refuses a larger body, announced or sent, as the Python
+   * transport does. Every decision is written into `record`.
+   * @param {Episode} episode
+   * @param {EpisodeContext} context
+   * @param {Response} response
+   * @param {string} host the host named in the messages
+   * @param {AttemptRecord} record
+   * @param {{rateLimitMessage: string, durationS: number | null, cover: (url: string) => Promise<ImageResult>,
+   *   coverUrl: string | null, maxBytes?: number}} options
+   * @returns {Promise<{result: DownloadResult} | {attempt: Attempt}>}
+   */
+  async judgeAnswer(episode, context, response, host, record, options) {
+    const status = response.status;
+    record.http_status = status;
+    record.content_type = response.headers.get("content-type");
+    record.content_length = contentLength(response.headers);
+    if (status === 429) {
+      await response.body?.cancel().catch(() => undefined);
+      record.outcome = ATTEMPT_RATE_LIMITED;
+      return { result: failure(episode, FAILED_RATE_LIMITED, options.rateLimitMessage) };
+    }
+    if (status !== 200) {
+      await response.body?.cancel().catch(() => undefined);
+      record.outcome = `${ATTEMPT_HTTP_PREFIX}${status}`;
+      return { attempt: { reason: `HTTP ${status} from ${host}`, unavailable: DENIED_STATUSES.has(status) } };
+    }
+    const contentType = response.headers.get("content-type") ?? "";
+    const announced = contentLength(response.headers);
+    if (options.maxBytes !== undefined && announced !== null && announced > options.maxBytes) {
+      await response.body?.cancel().catch(() => undefined);
+      record.outcome = `${host} announced ${announced} bytes, more than DramaFetch reads`;
+      throw new Error(record.outcome); // the episode fails with it (`download`), as in Python
+    }
+    /** @type {Uint8Array} */
+    let body;
+    try {
+      body = await readBody(response, { idleMs: this.config.idleMs, maxBytes: options.maxBytes });
+    } catch {
+      record.outcome = `${ATTEMPT_TRUNCATED_PREFIX}the transfer was cut short)`;
+      // the network, not this URL: no next mirror, no fresh list
+      return { attempt: { reason: `truncated body (the transfer was cut short) from ${host}`, unavailable: false, incomplete: true } };
+    }
+    if (options.maxBytes !== undefined && body.length > options.maxBytes) {
+      record.outcome = `${host} sent more than DramaFetch reads`;
+      throw new Error(record.outcome);
+    }
+    record.received_bytes = body.length;
+    if (announced !== null && announced !== body.length) {
+      record.outcome = `${ATTEMPT_TRUNCATED_PREFIX}${body.length} of ${announced} bytes)`;
+      return {
+        attempt: { reason: `truncated body (${body.length} of ${announced} bytes) from ${host}`, unavailable: false, incomplete: true },
+      };
+    }
+    const problem = bodyProblem(body, contentType);
+    if (problem !== null) {
+      record.outcome = `${ATTEMPT_NOT_VIDEO_PREFIX}${problem}`;
+      return { attempt: { reason: `${problem} from ${host}`, unavailable: true } };
+    }
+    const encrypted = drmProblem(body); // always: DramaFetch never keeps encrypted media
+    if (encrypted !== null) {
+      record.outcome = ATTEMPT_ENCRYPTED;
+      return { result: failure(episode, FAILED_UNAVAILABLE, encrypted) };
+    }
+    const invalid = verifyVideo(body, options.durationS); // always on: a bad file is never saved
+    if (invalid !== null) {
+      // the whole file by the list's size, a header that plays less: the episode is served short
+      // — named, never saved, never rewritten (the next listing decides again)
+      const served = servedShort(invalid, body.length, listedSizes(episode.raw));
+      if (served !== null) {
+        record.outcome = `${ATTEMPT_SHORT_HEADER_PREFIX}${served.actual} s of ${served.expected} s`;
+        const message = shortServedMessage(body.length, served.actual, served.expected);
+        return { result: failure(episode, FAILED_UNAVAILABLE, message) };
+      }
+      record.outcome = `${ATTEMPT_VERIFY_FAILED_PREFIX}${invalid}`;
+      return { result: failure(episode, FAILED, `${INCOMPLETE_PREFIX}${invalid}`) };
+    }
+    const kept = await this.keep(episode, context, body, options.cover, options.coverUrl);
+    record.outcome = kept.status === DONE ? ATTEMPT_SAVED : `${ATTEMPT_NOT_SAVED_PREFIX}${kept.message}`;
+    return { result: kept };
+  }
+
+  /**
+   * The verified video: the cover (one GET through `coverOf`, unless `none` or no `coverUrl`),
+   * embedded and/or kept as a file per the cover mode, then the save; DONE with `saved <name> (<n>
+   * MiB)` and the cover note.
    * @param {Episode} episode
    * @param {EpisodeContext} context
    * @param {Uint8Array} body
+   * @param {(url: string) => Promise<ImageResult>} [coverOf] the one cover GET (TikTok's by default)
+   * @param {string | null} [coverUrl] the cover's address (the episode's by default)
    * @returns {Promise<DownloadResult>}
    */
-  async keep(episode, context, body) {
+  async keep(episode, context, body, coverOf = (url) => this.fetchCover(url), coverUrl = episode.coverUrl) {
     const stem = this.stem(episode, context);
     let video = body;
     let note = "";
     /** @type {{data: Uint8Array, kind: import("../lib/mp4.js").ImageKind} | null} */
     let coverFile = null;
     const thumbnail = this.config.thumbnail;
-    if (thumbnail !== "none" && episode.coverUrl) {
-      const cover = await this.fetchCover(episode.coverUrl);
+    if (thumbnail !== "none" && coverUrl) {
+      const cover = await coverOf(coverUrl);
       if (cover.ok) {
         const embed = thumbnail === "embed" || thumbnail === "both";
         if (!embed) {
@@ -1226,6 +1329,227 @@ export class Downloader {
     if (candidates.length === 0) return false;
     return candidates.every((url) => stale.has(url) || !this.usable(url));
   }
+
+  // ------------------------------------------------------------ DramaBox and NetShort (5.1.0)
+
+  /**
+   * One free episode of a site (`downloader_site.SiteDownloader._download`; see the module
+   * comment): the episode's media as the listing holds it (DramaBox's list entry, NetShort's
+   * episode-1 record) through THE gate; when the gate lets nothing through for a reason a fresh
+   * record cures — no record read yet (NetShort's episode N ≥ 2), an address about to expire —, the
+   * episode's own page is read: the read the episode needs, and at most one fresh read more; then
+   * the media, at most {@link MAX_GETS_PER_EPISODE} GETs; after "not this address" (403/404/410, a
+   * body that is no video) one fresh read of its own page, once, if not done yet, and its new
+   * address. A refusal of the page throws (`RateLimitedError` / `ChallengeError`: {@link download}
+   * makes it FAILED_RATE_LIMITED / FAILED_BLOCKED, a stop and the cooldown).
+   * @param {import("../lib/sites/base.js").Site} site
+   * @param {Episode} episode
+   * @param {EpisodeContext} context
+   * @returns {Promise<DownloadResult>}
+   */
+  async downloadFromSite(site, episode, context) {
+    if (isLocked(episode)) return failure(episode, SKIPPED_LOCKED, lockedMessage(site, episode, { includeLocked: this.config.includeLocked }));
+    if (this.config.siteNet === undefined) return failure(episode, FAILED, `${site.name} cannot be reached from here; nothing was requested`);
+    /** @type {Set<string>} every address requested for this episode: its budget */
+    const tried = new Set();
+    let media = site.parseEpisode(episode, null);
+    let check = checkMedia(site, episode, media, this.now());
+    let read = false; // the episode's own page was read
+    let fresh = false; // ... and read once more (the one fresh read an episode may cost)
+    if (check.urls.length === 0 && check.refresh && media.source === SOURCE_NONE) {
+      // the record the episode needs (NetShort's episode N >= 2): its own page, once
+      const outcome = await this.readSiteRecord(site, episode);
+      if ("status" in outcome) return outcome;
+      media = outcome;
+      read = true;
+      check = checkMedia(site, episode, media, this.now());
+    }
+    if (check.urls.length === 0 && check.refresh) {
+      // an address about to expire (or none from the list): one fresh read of its own page
+      const outcome = await this.readSiteRecord(site, episode);
+      if ("status" in outcome) return outcome;
+      media = outcome;
+      read = true;
+      fresh = true;
+      check = checkMedia(site, episode, media, this.now());
+    }
+    if (check.urls.length === 0) return siteRefused(site, episode, check, media, read);
+    let { result, last } = await this.trySiteUrls(site, episode, context, check.urls, tried, media);
+    if (result !== null) return result;
+    /** @type {Attempt} */
+    let attempt = last ?? { reason: "no play url could be requested", unavailable: true };
+    // "Not this address" (403/404/410, a body that is no video): one fresh read of the episode's
+    // own page, once, while the budget has room for what it brings
+    if (attempt.unavailable && !fresh && tried.size < MAX_GETS_PER_EPISODE) {
+      const outcome = await this.readSiteRecord(site, episode);
+      if ("status" in outcome) return outcome;
+      media = outcome;
+      check = checkMedia(site, episode, media, this.now());
+      if (check.urls.length === 0) return siteRefused(site, episode, check, media, true);
+      const again = check.urls.filter((url) => !tried.has(url));
+      if (again.length > 0) {
+        ({ result, last } = await this.trySiteUrls(site, episode, context, again, tried, media));
+        if (result !== null) return result;
+        attempt = last ?? attempt;
+      }
+    }
+    return failureOf(episode, attempt, unavailableText(site));
+  }
+
+  /**
+   * GET a site episode's addresses in order within its budget (`SiteDownloader._try`), each answer
+   * through {@link judgeAnswer}, until one is DONE or final; else the last attempt. An address on a
+   * host the manifest does not cover is never requested (it counts in the budget).
+   * @param {import("../lib/sites/base.js").Site} site
+   * @param {Episode} episode
+   * @param {EpisodeContext} context
+   * @param {readonly string[]} urls
+   * @param {Set<string>} tried
+   * @param {import("../lib/sites/base.js").EpisodeMedia} media
+   * @returns {Promise<{result: DownloadResult | null, last: Attempt | null}>}
+   */
+  async trySiteUrls(site, episode, context, urls, tried, media) {
+    const net = /** @type {import("./sitediscovery.js").SiteNet} */ (this.config.siteNet);
+    /** @type {Attempt | null} */
+    let last = null;
+    const trace = this.trace(episode);
+    for (const url of urls) {
+      if (tried.size >= MAX_GETS_PER_EPISODE) break;
+      tried.add(url);
+      const host = urlHost(url);
+      const record = attemptRecord(url);
+      trace.attempts.push(record);
+      if (!hostCovered(url, this.config.hostPatterns)) {
+        last = { reason: `${host} is not a host this extension may contact`, unavailable: true };
+        record.outcome = ATTEMPT_NOT_REQUESTED;
+        continue;
+      }
+      this.config.onStatus?.(`E${String(episode.number).padStart(2, "0")}: ${host}`);
+      record.requested = true;
+      /** @type {Response} */
+      let response;
+      try {
+        ({ response } = await net.fetchMedia(url, MEDIA_ACCEPT));
+      } catch (error) {
+        // no answer — no connection, a redirect refused —: the episode fails with that reason
+        // (`download`), as the Python transport's error ends it; the report says why
+        record.outcome = `${ATTEMPT_NO_RESPONSE_PREFIX}${oneLine(error)}`;
+        throw error;
+      }
+      const judged = await this.judgeAnswer(episode, context, response, host, record, {
+        rateLimitMessage: mediaRateLimitedText(site),
+        durationS: media.durationS || episode.durationS,
+        cover: (cover) => this.fetchSiteCover(site, cover),
+        coverUrl: media.coverUrl || episode.coverUrl,
+        maxBytes: MAX_MEDIA_BYTES,
+      });
+      if ("result" in judged) return { result: judged.result, last: null };
+      last = judged.attempt;
+      if (judged.attempt.unavailable) continue; // not this address: the next one
+      break; // the server failing, a truncated transfer: no other request
+    }
+    return { result: null, last };
+  }
+
+  /**
+   * Read a site episode's own page once — after the list-page pause — and parse its record
+   * (`SiteDownloader._read_record`): a refusal throws (a stop and the cooldown), another status or
+   * a page that cannot be read is the episode's failure. Recorded as one of the episode's
+   * re-discoveries for the report.
+   * @param {import("../lib/sites/base.js").Site} site
+   * @param {Episode} episode
+   * @returns {Promise<import("../lib/sites/base.js").EpisodeMedia | DownloadResult>}
+   */
+  async readSiteRecord(site, episode) {
+    const url = site.recordUrl(episode);
+    if (url === null) {
+      return failure(episode, FAILED_UNAVAILABLE, `${site.name}'s page of the episode is unknown; nothing was requested`);
+    }
+    const net = /** @type {import("./sitediscovery.js").SiteNet} */ (this.config.siteNet);
+    const record = refreshRecord();
+    this.trace(episode).refreshes.push(record);
+    const pause = pagePause(this.rng, this.config.pageDelayS ?? PAGE_DELAY_S);
+    if (pause > 0) await this.sleep(pause);
+    this.pageReads += 1;
+    record.fresh_list = true;
+    record.outcome = "failed";
+    this.config.onStatus?.(`E${String(episode.number).padStart(2, "0")}: ${urlHost(url)}`);
+    let answer;
+    try {
+      answer = await net.readPage(url);
+    } catch (error) {
+      return failure(episode, FAILED, oneLine(error));
+    }
+    const refused = refusal(site, answer);
+    if (refused !== null) {
+      record.outcome = "refused";
+      throw refused.rateLimited ? new RateLimitedError(refused.message) : new ChallengeError(refused.message);
+    }
+    if (answer.status !== 200) return failure(episode, FAILED, pageStatusText(site, answer.status));
+    const media = site.parseEpisode(episode, answer);
+    record.access = media.access;
+    record.hints = [...media.hints];
+    record.listed_url_count = media.candidates.length;
+    record.outcome = media.problem !== null ? "not listed" : media.access === "free" ? "adopted" : "locked";
+    return media;
+  }
+
+  /**
+   * The one cover GET of a site episode (`SiteDownloader._cover`): only an https address on the
+   * site's image hosts (else `; cover: not on DramaBox's image host`, no request), through the
+   * site's network, at most {@link MAX_SITE_COVER_READ} read; accepted per `image_kind` from
+   * {@link MIN_IMAGE_BYTES} to {@link MAX_COVER_BYTES}. Never throws.
+   * @param {import("../lib/sites/base.js").Site} site
+   * @param {string} url
+   * @returns {Promise<ImageResult>}
+   */
+  async fetchSiteCover(site, url) {
+    if (!httpsOn(url, site.coverHosts)) return { ok: false, note: coverHostText(site) };
+    const host = urlHost(url);
+    if (!hostCovered(url, this.config.hostPatterns)) return { ok: false, note: `; cover: ${host} is not a host this extension may contact` };
+    const net = /** @type {import("./sitediscovery.js").SiteNet} */ (this.config.siteNet);
+    try {
+      const { response } = await net.fetchMedia(url, COVER_ACCEPT);
+      if (response.status !== 200) {
+        await response.body?.cancel().catch(() => undefined);
+        return { ok: false, note: `; cover: HTTP ${response.status} from ${host}` };
+      }
+      const announced = contentLength(response.headers);
+      if (announced !== null && announced > MAX_SITE_COVER_READ) {
+        await response.body?.cancel().catch(() => undefined);
+        return { ok: false, note: `; cover: ${host} announced ${announced} bytes, more than DramaFetch reads` };
+      }
+      const contentType = response.headers.get("content-type") ?? "";
+      const data = await readBody(response, { idleMs: this.config.idleMs, maxBytes: MAX_SITE_COVER_READ });
+      if (data.length > MAX_SITE_COVER_READ) return { ok: false, note: `; cover: ${host} sent more than DramaFetch reads` };
+      const kind = imageKind(data, contentType);
+      if (kind === null || data.length < MIN_IMAGE_BYTES) return { ok: false, note: `; cover: ${imageProblem(data, contentType)} from ${host}` };
+      if (data.length > MAX_COVER_BYTES) return { ok: false, note: "; cover: too large, not kept" };
+      return { ok: true, data, kind };
+    } catch (error) {
+      return { ok: false, note: `; cover: ${oneLine(error)}` };
+    }
+  }
+}
+
+/**
+ * FAILED_UNAVAILABLE without a media request (`SiteDownloader._refused`): the gate let nothing
+ * through — the page says the episode is locked, the record is not the episode's own, or no usable
+ * address (`… in its own page` once that page was read).
+ * @param {import("../lib/sites/base.js").Site} site
+ * @param {Episode} episode
+ * @param {import("../lib/sites/base.js").MediaCheck} check
+ * @param {import("../lib/sites/base.js").EpisodeMedia} media
+ * @param {boolean} read
+ * @returns {DownloadResult}
+ */
+function siteRefused(site, episode, check, media, read) {
+  const reason = check.reason ?? GATE_NO_URL;
+  let message;
+  if (reason === GATE_LOCKED) message = lockedInRecordText(site, media.hints);
+  else if (media.problem !== null) message = media.problem;
+  else message = `${noUsableUrlText(site, reason)}${read ? " in its own page" : ""}`;
+  return failure(episode, FAILED_UNAVAILABLE, message);
 }
 
 /**
@@ -1236,6 +1560,22 @@ export class Downloader {
  */
 function failure(episode, status, message) {
   return { episode, status, path: null, message };
+}
+
+/**
+ * The result of an episode whose candidates all failed, after the last {@link Attempt}
+ * (`fetched.failure_of`): `<unavailableMessage> (<reason>)` FAILED_UNAVAILABLE for a denied
+ * address or a non-video body, `download looks incomplete or wrong: <reason>` FAILED for a
+ * truncated transfer, `download failed: <reason>` FAILED otherwise.
+ * @param {Episode} episode
+ * @param {Attempt} attempt
+ * @param {string} unavailableMessage
+ * @returns {DownloadResult}
+ */
+function failureOf(episode, attempt, unavailableMessage) {
+  if (attempt.unavailable) return failure(episode, FAILED_UNAVAILABLE, `${unavailableMessage} (${attempt.reason})`);
+  if (attempt.incomplete) return failure(episode, FAILED, `${INCOMPLETE_PREFIX}${attempt.reason}`);
+  return failure(episode, FAILED, `download failed: ${attempt.reason}`);
 }
 
 /**

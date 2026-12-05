@@ -6,10 +6,11 @@
  * module only changes how they read on screen, never what is stored:
  *
  * - `lang: "es"` translates every text the extension can show into Spanish — through ordered rules
- *   built from the real constants and format strings of `src/lib/*.js` and
- *   `src/app/{engine,downloader,discovery,redirects,favorites}.js` (imported, never copied,
- *   wherever they are exported) — and translates the texts embedded in a text the same way (a stop
- *   reason, the message after `stopped: `, the reason of a cooldown, …);
+ *   built from the real constants and format strings of `src/lib/*.js`, `src/lib/sites/*.js` and
+ *   `src/app/{engine,downloader,discovery,sitediscovery,redirects,favorites}.js` (imported, never
+ *   copied, wherever they are exported) — and translates the texts embedded in a text the same way
+ *   (a stop reason, the message after `stopped: `, the reason of a cooldown, …); the texts that name
+ *   whose list or page it is (5.1.0: TikTok, DramaBox or NetShort) keep that name;
  * - `lang: "en"` keeps the English;
  * - in BOTH languages, advice that names a command-line flag is replaced by what to do in the
  *   extension: {@link RECHECK_HINT}'s `--recheck looks again` (the short-served message carries the
@@ -63,9 +64,6 @@ import {
   LIST_RATE_LIMIT_MESSAGE,
   MANIFEST_SKIP_PREFIX,
   MEDIA_RATE_LIMIT_MESSAGE,
-  NOT_LISTED_AGAIN_MESSAGE,
-  NOT_LISTED_EARLY_END_MESSAGE,
-  NOT_LISTED_MESSAGE,
   NOT_LISTED_PREFIX,
   NOT_STARTED_PREFIX,
   PAYLOAD_DRM_MESSAGE,
@@ -76,10 +74,27 @@ import {
   SKIPPED_LOCKED,
   STATUSES,
   STOPPED_PREFIX,
+  TIKTOK_NAME,
   UNAVAILABLE_MESSAGE,
 } from "./messages.js";
 import { NAME_PLACEHOLDERS } from "./naming.js";
-import { NOT_ASKED_TEXT } from "./report.js";
+import { NOT_ASKED_TEXT, isNotListed } from "./report.js";
+import {
+  GATE_EXPIRED,
+  GATE_EXPIRES_SOON,
+  GATE_FOREIGN_HOST,
+  GATE_LOCKED,
+  GATE_NOT_HTTPS,
+  GATE_NOT_OWN_RECORD,
+  GATE_NO_EXPIRY,
+  GATE_NO_URL,
+  NEVER_ASKED_TEXT,
+  NO_USABLE_URL_TEXT,
+  WATCH_IN_APP_TEXT,
+} from "./sites/base.js";
+import * as dramabox from "./sites/dramabox.js";
+import * as netshort from "./sites/netshort.js";
+import { SITES } from "./sites/index.js";
 import { JOB_REST, LONG_REST, MAX_PAUSE_S, PACE, PACES, REST, SERIES_REST } from "./pacing.js";
 import {
   CHALLENGE_MESSAGE,
@@ -130,7 +145,8 @@ export const DEFAULT_LABELS = Object.freeze({
 export const STOPPED_LABEL_KEY = "stopped";
 /**
  * The status of the row of an episode TikTok's list lacked (`failed-unavailable` with a message that
- * starts with `messages.NOT_LISTED_PREFIX`, 3.0.1): its own label.
+ * starts with `messages.NOT_LISTED_PREFIX`, 3.0.1 — or a site's `not in DramaBox's list`, 5.1.0:
+ * `report.isNotListed`): its own label.
  */
 export const NOT_LISTED_LABEL_KEY = "not-listed";
 /**
@@ -194,10 +210,11 @@ export function displayLanguageOf(uiLanguage) {
  * says the run stopped before it (`stopped: …`) is labelled “stopped”, one whose message says
  * TikTok's list lacked the episode (`not in TikTok's list…`, 3.0.1) “missing from the list”, and a
  * `skipped-locked` row of a free episode DramaFetch only guessed was locked (`guessed`, 3.0.1:
- * `report.isGuessedLocked`) “not downloaded (free)”. An unknown status is shown as it is. Never
- * throws.
+ * `report.isGuessedLocked`) “not downloaded (free)”; a refusal by a site (5.1.0: `source`, the
+ * site's name as texts write it) names that site — “blocked by DramaBox” —, never TikTok. An
+ * unknown status is shown as it is. Never throws.
  * @param {unknown} status
- * @param {{lang?: string, message?: unknown, guessed?: boolean}} [options]
+ * @param {{lang?: string, message?: unknown, guessed?: boolean, source?: string}} [options]
  * @returns {string}
  */
 export function statusLabel(status, options = {}) {
@@ -207,11 +224,16 @@ export function statusLabel(status, options = {}) {
     if (typeof options.message === "string" && options.message.startsWith(STOPPED_PREFIX) && status !== DONE) {
       return /** @type {string} */ (labels[STOPPED_LABEL_KEY]);
     }
-    if (typeof options.message === "string" && options.message.startsWith(NOT_LISTED_PREFIX) && status === FAILED_UNAVAILABLE) {
+    // 3.0.1: the row of an episode its list lacked — TikTok's, or (5.1.0) a site's
+    if (typeof options.message === "string" && typeof status === "string" && isNotListed({ status, message: options.message })) {
       return /** @type {string} */ (labels[NOT_LISTED_LABEL_KEY]);
     }
     if (typeof status !== "string") return String(status ?? "");
-    return Object.hasOwn(labels, status) ? /** @type {string} */ (labels[status]) : status;
+    if (!Object.hasOwn(labels, status)) return status;
+    const label = /** @type {string} */ (labels[status]);
+    // 5.1.0: a refusal by a site names that site (`blocked by DramaBox`), never TikTok
+    const source = options.source;
+    return typeof source === "string" && SITE_NAMES.includes(source) ? label.replace(TIKTOK_NAME, source) : label;
   } catch {
     return typeof status === "string" ? status : "";
   }
@@ -426,13 +448,15 @@ function plural(count, one, many) {
 
 /**
  * `TikTok announces N episodes, M listed` (the list's warning, an incomplete line's group), each
- * count with its own number: `TikTok anuncia 1 episodio, 2 listados`.
+ * count with its own number: `TikTok anuncia 1 episodio, 2 listados` (5.1.0: or the site whose
+ * list it is, `DramaBox anuncia …`).
  * @param {string} total digits
  * @param {string} listed digits
+ * @param {string} [source] whose list it is
  * @returns {string}
  */
-function announcedEs(total, listed) {
-  return `TikTok anuncia ${total} ${plural(total, "episodio", "episodios")}, ${listed} ${plural(listed, "listado", "listados")}`;
+function announcedEs(total, listed, source = TIKTOK_NAME) {
+  return `${source} anuncia ${total} ${plural(total, "episodio", "episodios")}, ${listed} ${plural(listed, "listado", "listados")}`;
 }
 
 /**
@@ -455,8 +479,20 @@ function hintEs(hint) {
   if (hint === NO_PLAY_ADDRESS) return "sin dirección de reproducción";
   const window = SHORT_HEADER_RE.exec(hint);
   if (window !== null) return `reproduce ${window[1]} s de ${window[2]} s`;
+  // 5.1.0: a site's own words — a lock flag the page left out, a play address on another host
+  const missing = SITE_UNKNOWN_HINTS.get(hint);
+  if (missing !== undefined) return `${missing} desconocido`;
+  if (hint === dramabox.FOREIGN_HINT) return `dirección de reproducción fuera de ${dramabox.MEDIA_HOSTS[0]}`;
   return hint;
 }
+/**
+ * The sites' hints of a lock flag their page left out (`unlock unknown`, `isLock unknown`: a guessed
+ * lock, 5.1.0), each with the flag's name — data — it names.
+ * @type {ReadonlyMap<string, string>}
+ */
+const SITE_UNKNOWN_HINTS = new Map(
+  [dramabox.UNKNOWN_HINT, netshort.UNKNOWN_HINT].map((hint) => [hint, hint.replace(/ unknown$/, "")]),
+);
 /** The short-header hint (`catalog.SHORT_HEADER_HINT_PREFIX`): `plays <a> s of <e> s`. */
 const SHORT_HEADER_RE = new RegExp(`^${esc(SHORT_HEADER_HINT_PREFIX)}(\\S+) s of (\\S+) s$`);
 
@@ -476,8 +512,89 @@ const SKIP_REASONS_ES = new Map([
   [SKIP_NO_NUMBER, "sin número de episodio"],
 ]);
 
-/** How the Spanish of an uncertain list starts (3.0.1, `catalog.UNCERTAIN_TEXT`). */
-const UNCERTAIN_ES = "puede que la lista de TikTok esté incompleta";
+/**
+ * How the Spanish of an uncertain list starts (3.0.1, `catalog.UNCERTAIN_TEXT`; 5.1.0:
+ * `catalog.uncertainLead`, whose list it is).
+ * @param {string} source
+ * @returns {string}
+ */
+function uncertainEs(source) {
+  return `puede que la lista de ${source} esté incompleta`;
+}
+
+// -- DramaBox and NetShort (5.1.0) ----------------------------------------------------------------
+
+/** The names of the sites DramaFetch reads besides TikTok (`DramaBox`, `NetShort`), as texts write them. */
+const SITE_NAMES = Object.values(SITES).map((site) => site.name);
+/** A site's name, captured. */
+const SITE = `(${SITE_NAMES.map(esc).join("|")})`;
+/** Whose list a text names — TikTok's or a site's —, captured. */
+const SOURCE = `(${[TIKTOK_NAME, ...SITE_NAMES].map(esc).join("|")})`;
+/** `catalog.uncertainLead`'s words ({@link UNCERTAIN_TEXT} for TikTok's list), whose list it is captured. */
+const UNCERTAIN_LEAD = esc(UNCERTAIN_TEXT).replace(esc(TIKTOK_NAME), SOURCE);
+/** `catalog.announcesText` (the list's warning, an incomplete line's group): whose list, the counts. */
+const ANNOUNCES_RE = new RegExp(`^${SOURCE} announces (\\d+) episodes, (\\d+) listed$`);
+
+/** Why THE gate let no address of a site's episode through (`sites/base.js`'s `GATE_*`), in Spanish. */
+const GATE_ES = new Map([
+  [GATE_LOCKED, "el episodio está bloqueado"],
+  [GATE_NO_URL, "sin dirección de reproducción"],
+  [GATE_NOT_HTTPS, "no es una dirección https"],
+  [GATE_FOREIGN_HOST, "no está en el servidor de video del sitio"],
+  [GATE_NOT_OWN_RECORD, "no viene del registro del propio episodio"],
+  [GATE_NO_EXPIRY, "la dirección no dice cuándo caduca"],
+  [GATE_EXPIRED, "caducada"],
+  [GATE_EXPIRES_SOON, "caduca en menos de 30 minutos"],
+]);
+
+/** The link a site's link problem expects (`Site.linkExample`), in Spanish. */
+const LINK_EXAMPLES_ES = new Map([
+  [
+    dramabox.LINK_EXAMPLE,
+    "https://www.dramabox.com/drama/<id del libro>/<nombre> (o el enlace de un episodio, …/video/<id del libro>_<nombre>/…)",
+  ],
+  [netshort.LINK_EXAMPLE, "https://netshort.com/full-episodes/<nombre>-<id> (o el enlace de un episodio, …/episode/<nombre>-<id>)"],
+]);
+
+/** `{site}` of `WATCH_IN_APP_TEXT` and `NEVER_ASKED_TEXT`, escaped. */
+const SITE_PLACEHOLDER = esc("{site}");
+/**
+ * A locked site episode's row (`base.lockedMessage`): `looks locked: unlock=false — watch it in the
+ * DramaBox app`, `…; DramaFetch never asks DramaBox for a locked episode` with “Also ask for locked
+ * episodes…”; its hints, the site of its advice and the site of its tail captured.
+ */
+const SITE_LOCKED_RE = new RegExp(
+  `^looks locked(?:: (.*?))?(?: — ${esc(WATCH_IN_APP_TEXT).replace(SITE_PLACEHOLDER, SITE)})?` +
+    `(?:; ${esc(NEVER_ASKED_TEXT).replace(SITE_PLACEHOLDER, SITE)})?$`,
+  "s",
+);
+
+/**
+ * A locked site episode's row in Spanish — `parece bloqueado: unlock=false — míralo en la app de
+ * DramaBox` —, or null for a row without the site's words (TikTok's, read by the rule after).
+ * @param {RegExpExecArray} match {@link SITE_LOCKED_RE}'s
+ * @returns {string | null}
+ */
+function siteLockedEs(match) {
+  const [, hints, app, never] = match;
+  if (app === undefined && never === undefined) return null;
+  let out = hints === undefined ? "parece bloqueado" : `parece bloqueado: ${hintsEs(hints)}`;
+  if (app !== undefined) out += ` — míralo en la app de ${app}`;
+  if (never !== undefined) out += `; DramaFetch nunca le pide a ${never} un episodio bloqueado`;
+  return out;
+}
+
+/**
+ * The start of a site's refusal (`base.rateLimitedText`, `refusedText`, `blockPageText`,
+ * `mediaRateLimitedText`): the site's name captured (the first group, or the second).
+ */
+const SITE_REFUSAL_RE = new RegExp(
+  `^(?:${SITE} (?:is rate-limiting this address|refused the page|answered with a block page)|rate limited \\(HTTP 429\\) by ${SITE}'s video server)`,
+);
+
+/** The advice of a site's refusal (`base.rateLimitedText`, …): its English, its Spanish. */
+const WAIT_TEXT = "wait 30-60 minutes before trying again";
+const WAIT_ES = "espera de 30 a 60 minutos antes de volver a intentarlo";
 
 /**
  * `1 other item (a trailer or a highlight)` / `2 other items (trailers or highlights)`
@@ -598,10 +715,6 @@ const EXACT = new Map(
     [NOT_STARTED_PREFIX, "no iniciada: "],
     [new StopRequested().message, "detenido por ti"],
     [NO_PLAY_ADDRESS, "sin dirección de reproducción"],
-    // report.notListedResults (3.0.1): the row of an episode TikTok's list lacked
-    [NOT_LISTED_MESSAGE, "no está en la lista de TikTok"],
-    [NOT_LISTED_EARLY_END_MESSAGE, "no está en la lista de TikTok: terminó antes de tiempo"],
-    [NOT_LISTED_AGAIN_MESSAGE, "esta vez no está en la lista de TikTok"],
     [ENDED_EARLY_TEXT, "la lista de TikTok terminó antes de tiempo"],
     // engine.js: the error of a series listed empty, the short reasons of a failed listing
     ["no episodes listed", "no se listó ningún episodio"],
@@ -651,6 +764,8 @@ const EXACT = new Map(
     ["too large, not kept", "demasiado grande, no se guardó"],
     ["webp cannot be embedded; saved as file", "una imagen WEBP no se puede incrustar; se guardó como archivo"],
     ["an untyped body", "un cuerpo sin tipo"],
+    // app/sitediscovery.js (5.1.0)
+    ["the page is larger than DramaFetch reads", "la página es más grande de lo que DramaFetch lee"],
     // every status code: its label
     ...STATUSES.map((status) => /** @type {[string, string]} */ ([status, /** @type {string} */ (STATUS_LABELS.es[status])])),
   ]),
@@ -720,20 +835,22 @@ function detailsEs(text) {
 function lineGroupEs(group) {
   const notAsked = notAskedEs(group);
   if (notAsked !== null) return notAsked;
-  let match = /^(episode|episodes) ([^;]+) missing from TikTok's list$/.exec(group);
+  // 5.1.0: whose list it is — TikTok's, or a site's — is kept
+  let match = new RegExp(`^(episode|episodes) ([^;]+) missing from ${SOURCE}'s list$`).exec(group);
   if (match !== null) {
     return match[1] === "episode"
-      ? `falta el episodio ${match[2]} en la lista de TikTok`
-      : `faltan los episodios ${match[2]} en la lista de TikTok`;
+      ? `falta el episodio ${match[2]} en la lista de ${match[3]}`
+      : `faltan los episodios ${match[2]} en la lista de ${match[3]}`;
   }
-  match = /^TikTok announces (\d+) episodes, (\d+) listed$/.exec(group);
-  if (match !== null) return announcedEs(String(match[1]), String(match[2]));
+  match = ANNOUNCES_RE.exec(group);
+  if (match !== null) return announcedEs(String(match[2]), String(match[3]), String(match[1]));
   // 3.0.1: an uncertain list (`report.reportLine`'s group)
-  match = new RegExp(`^${esc(UNCERTAIN_TEXT)}: TikTok counts (\\d+) episodes?, (\\d+) listed and ${OTHER_ITEMS}$`).exec(group);
+  match = new RegExp(`^${UNCERTAIN_LEAD}: ${SOURCE} counts (\\d+) episodes?, (\\d+) listed and ${OTHER_ITEMS}$`).exec(group);
   if (match !== null) {
-    const [, total, listed, other] = match;
+    const [, lead, source, total, listed, other] = match;
+    if (lead !== source) return null;
     return (
-      `${UNCERTAIN_ES}: TikTok cuenta ${total} ${plural(String(total), "episodio", "episodios")}, ` +
+      `${uncertainEs(String(source))}: ${source} cuenta ${total} ${plural(String(total), "episodio", "episodios")}, ` +
       `${listed} ${plural(String(listed), "listado", "listados")} y ${otherItemsEs(String(other))}`
     );
   }
@@ -743,7 +860,7 @@ function lineGroupEs(group) {
 
 /** `report.reportLine`'s group of the free episodes DramaFetch did not ask for (3.0.1, `report.NOT_ASKED_TEXT`). */
 const NOT_ASKED_RE = new RegExp(
-  String.raw`^(\d+) free (episode|episodes) ${esc(NOT_ASKED_TEXT)} \(([^()]*)\): TikTok's list made (it|them) look locked$`,
+  String.raw`^(\d+) free (episode|episodes) ${esc(NOT_ASKED_TEXT)} \(([^()]*)\): ${SOURCE}'s list made (it|them) look locked$`,
 );
 
 /**
@@ -757,14 +874,19 @@ const NOT_ASKED_RE = new RegExp(
 function notAskedEs(group) {
   const match = NOT_ASKED_RE.exec(group);
   if (match === null) return null;
-  const [, count, noun, numbers] = match;
+  const [, count, noun, numbers, source] = match;
   return noun === "episode"
-    ? `${count} episodio gratis sin pedir (${numbers}): la lista de TikTok lo hacía parecer bloqueado`
-    : `${count} episodios gratis sin pedir (${numbers}): la lista de TikTok los hacía parecer bloqueados`;
+    ? `${count} episodio gratis sin pedir (${numbers}): la lista de ${source} lo hacía parecer bloqueado`
+    : `${count} episodios gratis sin pedir (${numbers}): la lista de ${source} los hacía parecer bloqueados`;
 }
 
-/** `report.reportLine`'s early-end group (3.0.1, {@link ENDED_EARLY_TEXT}): its numbers captured. */
-const ENDED_EARLY_RE = new RegExp(`^${esc(ENDED_EARLY_TEXT)}(?:: (episode|episodes) ([^;]+) not received| after episode (\\d+))?$`);
+/**
+ * `report.reportLine`'s early-end group (3.0.1, {@link ENDED_EARLY_TEXT}; 5.1.0: whose list it is,
+ * captured first): its numbers captured.
+ */
+const ENDED_EARLY_RE = new RegExp(
+  `^${esc(ENDED_EARLY_TEXT).replace(esc(TIKTOK_NAME), SOURCE)}(?:: (episode|episodes) ([^;]+) not received| after episode (\\d+))?$`,
+);
 
 /**
  * The early-end group of an incomplete line in Spanish — `TikTok's list ended early: episodes 61,
@@ -775,10 +897,10 @@ const ENDED_EARLY_RE = new RegExp(`^${esc(ENDED_EARLY_TEXT)}(?:: (episode|episod
 function endedEarlyEs(group) {
   const match = ENDED_EARLY_RE.exec(group);
   if (match === null) return null;
-  const ended = "la lista de TikTok terminó antes de tiempo";
-  if (match[1] === "episode") return `${ended}: no llegó el episodio ${match[2]}`;
-  if (match[1] === "episodes") return `${ended}: no llegaron los episodios ${match[2]}`;
-  if (match[3] !== undefined) return `${ended}, después del episodio ${match[3]}`;
+  const ended = `la lista de ${match[1]} terminó antes de tiempo`;
+  if (match[2] === "episode") return `${ended}: no llegó el episodio ${match[3]}`;
+  if (match[2] === "episodes") return `${ended}: no llegaron los episodios ${match[3]}`;
+  if (match[4] !== undefined) return `${ended}, después del episodio ${match[4]}`;
   return ended;
 }
 
@@ -978,12 +1100,22 @@ const RULES = [
     /^(.*); refreshing the episode list failed: (.*)$/s,
     (m, inner) => `${inner(String(m[1]))}; falló la actualización de la lista de episodios: ${inner(String(m[2]))}`,
   ],
-  // the cooldown (cooldown.js)
+  // the cooldown (cooldown.js; 5.1.0: a site's refusal names the site and keeps every site waiting)
   [
-    /^TikTok refused a request at (\d{2}:\d{2}) \((.*)\); DramaFetch waits until (\d{2}:\d{2}) \((\d+) min left\) before contacting TikTok again — (.*)$/s,
-    (m, inner) =>
-      `TikTok rechazó una solicitud a las ${m[1]} (${inner(String(m[2]))}); DramaFetch espera hasta las ${m[3]} ` +
-      `(${minutesLeftEs(String(m[4]))}) antes de volver a contactar a TikTok — ${inner(String(m[5]))}`,
+    new RegExp(
+      `^${SOURCE} refused a request at (\\d{2}:\\d{2}) \\((.*)\\); DramaFetch waits until (\\d{2}:\\d{2}) ` +
+        "\\((\\d+) min left\\) before contacting (TikTok|any site) again — (.*)$",
+      "s",
+    ),
+    (m, inner) => {
+      const [, who, at, reason, until, left, whom, lift] = m;
+      if ((who === TIKTOK_NAME) !== (whom === TIKTOK_NAME)) return null;
+      return (
+        `${who} rechazó una solicitud a las ${at} (${inner(String(reason))}); DramaFetch espera hasta las ${until} ` +
+        `(${minutesLeftEs(String(left))}) antes de volver a contactar ${whom === TIKTOK_NAME ? "a TikTok" : "a ningún sitio"} — ` +
+        inner(String(lift))
+      );
+    },
   ],
   [/^cooldown until (\d{2}:\d{2})$/, (m) => `espera obligatoria hasta las ${m[1]}`],
   [
@@ -999,7 +1131,13 @@ const RULES = [
   [NOT_ASKED_RE, (m) => notAskedEs(String(m.input))],
   [
     new RegExp(`^episode (-?\\d+) (${STATUS_ALTERNATIVES})(?:: (.*))?$`, "s"),
-    (m, inner) => `episodio ${m[1]} (${inner(String(m[2]))})${m[3] === undefined ? "" : `: ${inner(m[3])}`}`,
+    (m, inner) => {
+      // 5.1.0: the status of a site's refusal names that site (`bloqueado por DramaBox`), its
+      // message says which
+      const site = m[3] === undefined ? null : SITE_REFUSAL_RE.exec(m[3]);
+      const label = site === null ? inner(String(m[2])) : statusLabel(m[2], { lang: "es", source: site[1] ?? site[2] });
+      return `episodio ${m[1]} (${label})${m[3] === undefined ? "" : `: ${inner(m[3])}`}`;
+    },
   ],
   [
     /^(\d+) consecutive failures(?: \(last: (.*)\))?$/s,
@@ -1019,6 +1157,117 @@ const RULES = [
       return `protegido con DRM (${text}): DramaFetch no lo descifra`;
     },
   ],
+  // DramaBox and NetShort (5.1.0, `lib/sites/*.js`, `app/sitediscovery.js`, the downloader's site
+  // episodes): a locked episode's row first — TikTok's reads by the rule after it
+  [SITE_LOCKED_RE, (m) => siteLockedEs(m)],
+  [
+    new RegExp(`^${SITE} ${esc(NO_USABLE_URL_TEXT)} \\((.*)\\)( in its own page)?$`, "s"),
+    (m) => {
+      const why = GATE_ES.get(String(m[2]));
+      if (why === undefined) return null;
+      return `${m[1]} no dio ninguna dirección de reproducción utilizable (${why})${m[3] === undefined ? "" : " en su propia página"}`;
+    },
+  ],
+  [
+    new RegExp(`^${SITE} did not serve the episode(?: \\((.*)\\))?$`, "s"),
+    (m, inner) => `${m[1]} no sirvió el episodio${m[2] === undefined ? "" : ` (${inner(m[2])})`}`,
+  ],
+  [
+    new RegExp(`^${SITE} marks the episode locked in its own page \\((.*)\\)$`, "s"),
+    (m) => `${m[1]} marca el episodio como bloqueado en su propia página (${m[2] === "locked" ? "bloqueado" : hintsEs(String(m[2]))})`,
+  ],
+  [
+    new RegExp(`^rate limited \\(HTTP 429\\) by ${SITE}'s video server: ${WAIT_TEXT}$`),
+    (m) => `el servidor de video de ${m[1]} está limitando las solicitudes (HTTP 429): ${WAIT_ES}`,
+  ],
+  [
+    new RegExp(`^${SITE} is rate-limiting this address \\(HTTP 429\\): ${WAIT_TEXT}$`),
+    (m) => `${m[1]} está limitando las solicitudes de esta dirección (HTTP 429): ${WAIT_ES}`,
+  ],
+  [new RegExp(`^${SITE} refused the page \\(HTTP (\\d+)\\): ${WAIT_TEXT}$`), (m) => `${m[1]} rechazó la página (HTTP ${m[2]}): ${WAIT_ES}`],
+  [
+    new RegExp(`^${SITE} answered with a block page or a human check, which DramaFetch never solves: ${WAIT_TEXT}$`),
+    (m) => `${m[1]} respondió con una página de bloqueo o una verificación humana, que DramaFetch nunca resuelve: ${WAIT_ES}`,
+  ],
+  [new RegExp(`^${SITE} answered HTTP (\\d+) for the episode's page$`), (m) => `${m[1]} respondió HTTP ${m[2]} a la página del episodio`],
+  [new RegExp(`^${SITE} answered HTTP (\\d+) for the drama page$`), (m) => `${m[1]} respondió HTTP ${m[2]} a la página del drama`],
+  [new RegExp(`^not on ${SITE}'s image host$`), (m) => `no está en el servidor de imágenes de ${m[1]}`],
+  [
+    new RegExp(`^${SITE}'s page holds no episode list DramaFetch can read$`),
+    (m) => `la página de ${m[1]} no tiene ninguna lista de episodios que DramaFetch pueda leer`,
+  ],
+  [
+    new RegExp(`^${SITE} answered with another page than the drama's \\((.*)\\)$`, "s"),
+    (m) => `${m[1]} respondió con una página distinta de la del drama (${m[2]})`,
+  ],
+  [
+    new RegExp(`^the page ${SITE} served is another drama's \\((book|short play) (\\S+); the link names (?:book )?(\\S+)\\)$`),
+    (m) =>
+      `la página que sirvió ${m[1]} es de otro drama (${m[2] === "book" ? "libro" : m[2]} ${m[3]}; el enlace indica ` +
+      `${m[2] === "book" ? "el libro " : ""}${m[4]})`,
+  ],
+  [
+    new RegExp(`^${SITE} lists this drama as delisted: none of its episodes can be downloaded$`),
+    (m) => `${m[1]} indica que este drama fue retirado: no se puede descargar ninguno de sus episodios`,
+  ],
+  // DramaBox's own oddities (`dramabox.parseListing`'s warnings)
+  [
+    new RegExp(`^${SITE} serves book (\\S+) for this link; its source book is (\\S+)$`),
+    (m) => `${m[1]} sirve el libro ${m[2]} para este enlace; su libro de origen es el ${m[3]}`,
+  ],
+  [new RegExp(`^episode (\\d+): ${SITE} writes its number as (\\S+)$`), (m) => `episodio ${m[1]}: ${m[2]} escribe su número como ${m[3]}`],
+  [new RegExp(`^${SITE}'s page of episode (\\d+) holds no data$`), (m) => `la página de ${m[1]} del episodio ${m[2]} no tiene datos`],
+  [
+    new RegExp(`^${SITE}'s page for episode (\\d+) is another one's$`),
+    (m) => `la página de ${m[1]} para el episodio ${m[2]} es la de otro episodio`,
+  ],
+  [
+    new RegExp(`^${SITE}'s page for episode (\\d+) does not list it as such$`),
+    (m) => `la página de ${m[1]} para el episodio ${m[2]} no lo presenta como tal`,
+  ],
+  [
+    new RegExp(`^${SITE} cannot be reached from here; nothing was requested$`),
+    (m) => `no se puede contactar con ${m[1]} desde aquí; no se pidió nada`,
+  ],
+  [
+    new RegExp(`^${SITE}'s page of the episode is unknown; nothing was requested$`),
+    (m) => `se desconoce la página del episodio en ${m[1]}; no se pidió nada`,
+  ],
+  [
+    new RegExp(`^could not read ${SITE}'s drama page: (.*)$`, "s"),
+    (m, inner) => `no se pudo leer la página del drama en ${m[1]}: ${inner(String(m[2]))}`,
+  ],
+  [
+    new RegExp(`^Not a ${SITE} drama link: (.*)\\. Expected (${[...LINK_EXAMPLES_ES.keys()].map(esc).join("|")})\\.$`, "s"),
+    (m) => `No es un enlace de drama de ${m[1]}: ${m[2]}. Se esperaba ${LINK_EXAMPLES_ES.get(String(m[3]))}.`,
+  ],
+  [/^(\S+) is no drama of a site DramaFetch reads$/, (m) => `${m[1]} no es un drama de ningún sitio que DramaFetch lea`],
+  // the sites' network (app/sitediscovery.js) and the size limits of a site's video or cover
+  [new RegExp(`^could not reach ${HOST}: (.*)$`, "s"), (m, inner) => `no se pudo contactar con ${m[1]}: ${inner(String(m[2]))}`],
+  [new RegExp(`^could not read the page from ${HOST}: (.*)$`, "s"), (m, inner) => `no se pudo leer la página de ${m[1]}: ${inner(String(m[2]))}`],
+  [new RegExp(`^the page from ${HOST} was cut short: (.*)$`, "s"), (m, inner) => `la página de ${m[1]} llegó cortada: ${inner(String(m[2]))}`],
+  [new RegExp(`^${HOST} redirected more than once; not followed$`), (m) => `${m[1]} redirigió más de una vez; no se siguió`],
+  [
+    new RegExp(`^${HOST} redirected to another site \\((\\S+)\\); not followed$`),
+    (m) => `${m[1]} redirigió a otro sitio (${m[2]}); no se siguió`,
+  ],
+  [
+    new RegExp(`^${HOST} is no address DramaFetch can read; nothing was requested$`),
+    (m) => `${m[1]} no es una dirección que DramaFetch pueda leer; no se pidió nada`,
+  ],
+  [
+    new RegExp(`^the page address on ${HOST} is not one plain path; nothing was requested$`),
+    (m) => `la dirección de la página en ${m[1]} no es una ruta simple; no se pidió nada`,
+  ],
+  [
+    new RegExp(`^${HOST} is not in the test origin map; nothing was requested$`),
+    (m) => `${m[1]} no está en el mapa de orígenes de prueba; no se pidió nada`,
+  ],
+  [
+    new RegExp(`^${HOST} announced (\\d+) bytes, more than DramaFetch reads$`),
+    (m) => `${m[1]} anunció ${m[2]} bytes, más de lo que DramaFetch lee`,
+  ],
+  [new RegExp(`^${HOST} sent more than DramaFetch reads$`), (m) => `${m[1]} envió más de lo que DramaFetch lee`],
   [/^looks locked(?:: (.*))?$/s, (m) => (m[1] === undefined ? "parece bloqueado" : `parece bloqueado: ${hintsEs(m[1])}`)],
   // the list's own hint of a short header (catalog.accessOf), shown on its own in a hint cell
   [SHORT_HEADER_RE, (m) => hintEs(String(m.input))],
@@ -1167,11 +1416,11 @@ const RULES = [
       `(${LEFT_OUT_ES.get(String(m[3]))}) y se conservó el elemento ${m[4]}`,
   ],
   [
-    /^TikTok listed (\d+) items? DramaFetch could not read \((.*)\)$/s,
+    new RegExp(`^${SOURCE} listed (\\d+) items? DramaFetch could not read \\((.*)\\)$`, "s"),
     (m) => {
-      const reason = SKIP_REASONS_ES.get(String(m[2]));
+      const reason = SKIP_REASONS_ES.get(String(m[3]));
       if (reason === undefined) return null; // a reason no rule knows: the whole text as it is
-      return `TikTok listó ${m[1]} ${plural(String(m[1]), "elemento", "elementos")} que DramaFetch no pudo leer (${reason})`;
+      return `${m[1]} listó ${m[2]} ${plural(String(m[2]), "elemento", "elementos")} que DramaFetch no pudo leer (${reason})`;
     },
   ],
   // 4.0.2: an item TikTok listed without its number, numbered by its place (`catalog.placedText`)
@@ -1179,17 +1428,32 @@ const RULES = [
     new RegExp(`^episode (\\d+) ${esc(PLACED_TEXT)} \\(between episodes (\\d+) and (\\d+)\\)$`),
     (m) => `el episodio ${m[1]} llegó sin su número: se ubicó por su posición en la lista de TikTok (entre los episodios ${m[2]} y ${m[3]})`,
   ],
-  [/^TikTok announces (\d+) episodes, (\d+) listed$/, (m) => announcedEs(String(m[1]), String(m[2]))],
-  // 3.0.1: an uncertain list (`catalog.uncertainText`)
+  [ANNOUNCES_RE, (m) => announcedEs(String(m[2]), String(m[3]), String(m[1]))],
+  // report.notListedResults (3.0.1): the row of an episode its list lacked — TikTok's, or (5.1.0) a
+  // site's (`not in DramaBox's list`, `messages.notListedMessage`)
+  [
+    new RegExp(`^${esc(NOT_LISTED_PREFIX).replace(esc(TIKTOK_NAME), SOURCE)}(: it ended early| this time)?$`),
+    (m) => {
+      const listed = `no está en la lista de ${m[1]}`;
+      if (m[2] === " this time") return `esta vez ${listed}`;
+      return m[2] === undefined ? listed : `${listed}: terminó antes de tiempo`;
+    },
+  ],
+  // 3.0.1: an uncertain list (`catalog.uncertainText`; 5.1.0: whose list it is)
   [
     new RegExp(
-      `^${esc(UNCERTAIN_TEXT)}: TikTok counts (\\d+) episodes?; (\\d+) episodes? and ${OTHER_ITEMS} were listed, so ` +
+      `^${UNCERTAIN_LEAD}: ${SOURCE} counts (\\d+) episodes?; (\\d+) episodes? and ${OTHER_ITEMS} were listed, so ` +
         "DramaFetch cannot tell whether an episode is missing — paste the drama again later to check again$",
     ),
-    (m) =>
-      `${UNCERTAIN_ES}: TikTok cuenta ${m[1]} ${plural(String(m[1]), "episodio", "episodios")}; se listaron ${m[2]} ` +
-      `${plural(String(m[2]), "episodio", "episodios")} y ${otherItemsEs(String(m[3]))}, así que DramaFetch no puede saber si ` +
-      "falta un episodio — vuelve a pegar el drama más tarde para comprobarlo de nuevo",
+    (m) => {
+      const [, lead, source, total, listed, other] = m;
+      if (lead !== source) return null;
+      return (
+        `${uncertainEs(String(source))}: ${source} cuenta ${total} ${plural(String(total), "episodio", "episodios")}; se listaron ` +
+        `${listed} ${plural(String(listed), "episodio", "episodios")} y ${otherItemsEs(String(other))}, así que DramaFetch no ` +
+        "puede saber si falta un episodio — vuelve a pegar el drama más tarde para comprobarlo de nuevo"
+      );
+    },
   ],
   [/^(\d+) episodes look locked$/, (m) => `${m[1]} episodios parecen bloqueados`],
   [

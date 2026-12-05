@@ -1,0 +1,487 @@
+{
+ "source": "06_example_page_again.body",
+ "bookId": "42000026799",
+ "chapterCount": 48,
+ "entries": [
+  {
+   "id": "701576076",
+   "index": 0,
+   "indexStr": "001",
+   "unlock": true,
+   "duration": 149680,
+   "has_mp4": true,
+   "has_m3u8Flag": true,
+   "chapterPrice": 0
+  },
+  {
+   "id": "701576077",
+   "index": 1,
+   "indexStr": "002",
+   "unlock": true,
+   "duration": 191446,
+   "has_mp4": true,
+   "has_m3u8Flag": true,
+   "chapterPrice": 0
+  },
+  {
+   "id": "701576078",
+   "index": 2,
+   "indexStr": "003",
+   "unlock": true,
+   "duration": 153174,
+   "has_mp4": true,
+   "has_m3u8Flag": true,
+   "chapterPrice": 0
+  },
+  {
+   "id": "701576079",
+   "index": 3,
+   "indexStr": "004",
+   "unlock": true,
+   "duration": 157185,
+   "has_mp4": true,
+   "has_m3u8Flag": true,
+   "chapterPrice": 0
+  },
+  {
+   "id": "701576080",
+   "index": 4,
+   "indexStr": "005",
+   "unlock": true,
+   "duration": 98753,
+   "has_mp4": true,
+   "has_m3u8Flag": true,
+   "chapterPrice": 0
+  },
+  {
+   "id": "701576081",
+   "index": 5,
+   "indexStr": "006",
+   "unlock": true,
+   "duration": 117803,
+   "has_mp4": true,
+   "has_m3u8Flag": true,
+   "chapterPrice": 0
+  },
+  {
+   "id": "701576082",
+   "index": 6,
+   "indexStr": "007",
+   "unlock": true,
+   "duration": 92520,
+   "has_mp4": true,
+   "has_m3u8Flag": true,
+   "chapterPrice": 0
+  },
+  {
+   "id": "701576083",
+   "index": 7,
+   "indexStr": "008",
+   "unlock": true,
+   "duration": 101419,
+   "has_mp4": true,
+   "has_m3u8Flag": true,
+   "chapterPrice": 0
+  },
+  {
+   "id": "701576084",
+   "index": 8,
+   "indexStr": "009",
+   "unlock": true,
+   "duration": 152000,
+   "has_mp4": true,
+   "has_m3u8Flag": true,
+   "chapterPrice": 0
+  },
+  {
+   "id": "701576085",
+   "index": 9,
+   "indexStr": "010",
+   "unlock": false,
+   "duration": 115680,
+   "has_mp4": false,
+   "has_m3u8Flag": false,
+   "chapterPrice": 0
+  },
+  {
+   "id": "701576086",
+   "index": 10,
+   "indexStr": "011",
+   "unlock": false,
+   "duration": 89686,
+   "has_mp4": false,
+   "has_m3u8Flag": false,
+   "chapterPrice": 0
+  },
+  {
+   "id": "701576087",
+   "index": 11,
+   "indexStr": "012",
+   "unlock": false,
+   "duration": 105720,
+   "has_mp4": false,
+   "has_m3u8Flag": false,
+   "chapterPrice": 0
+  },
+  {
+   "id": "701576088",
+   "index": 12,
+   "indexStr": "013",
+   "unlock": false,
+   "duration": 101974,
+   "has_mp4": false,
+   "has_m3u8Flag": false,
+   "chapterPrice": 0
+  },
+  {
+   "id": "701576089",
+   "index": 13,
+   "indexStr": "014",
+   "unlock": false,
+   "duration": 68203,
+   "has_mp4": false,
+   "has_m3u8Flag": false,
+   "chapterPrice": 0
+  },
+  {
+   "id": "701576090",
+   "index": 14,
+   "indexStr": "015",
+   "unlock": false,
+   "duration": 85782,
+   "has_mp4": false,
+   "has_m3u8Flag": false,
+   "chapterPrice": 0
+  },
+  {
+   "id": "701576091",
+   "index": 15,
+   "indexStr": "016",
+   "unlock": false,
+   "duration": 73814,
+   "has_mp4": false,
+   "has_m3u8Flag": false,
+   "chapterPrice": 0
+  },
+  {
+   "id": "701576092",
+   "index": 16,
+   "indexStr": "017",
+   "unlock": false,
+   "duration": 101611,
+   "has_mp4": false,
+   "has_m3u8Flag": false,
+   "chapterPrice": 0
+  },
+  {
+   "id": "701576093",
+   "index": 17,
+   "indexStr": "018",
+   "unlock": false,
+   "duration": 47640,
+   "has_mp4": false,
+   "has_m3u8Flag": false,
+   "chapterPrice": 0
+  },
+  {
+   "id": "701576094",
+   "index": 18,
+   "indexStr": "019",
+   "unlock": false,
+   "duration": 74520,
+   "has_mp4": false,
+   "has_m3u8Flag": false,
+   "chapterPrice": 0
+  },
+  {
+   "id": "701576095",
+   "index": 19,
+   "indexStr": "020",
+   "unlock": false,
+   "duration": 91320,
+   "has_mp4": false,
+   "has_m3u8Flag": false,
+   "chapterPrice": 0
+  },
+  {
+   "id": "701576096",
+   "index": 20,
+   "indexStr": "021",
+   "unlock": false,
+   "duration": 58219,
+   "has_mp4": false,
+   "has_m3u8Flag": false,
+   "chapterPrice": 0
+  },
+  {
+   "id": "701576097",
+   "index": 21,
+   "indexStr": "022",
+   "unlock": false,
+   "duration": 69206,
+   "has_mp4": false,
+   "has_m3u8Flag": false,
+   "chapterPrice": 0
+  },
+  {
+   "id": "701576098",
+   "index": 22,
+   "indexStr": "023",
+   "unlock": false,
+   "duration": 79616,
+   "has_mp4": false,
+   "has_m3u8Flag": false,
+   "chapterPrice": 0
+  },
+  {
+   "id": "701576099",
+   "index": 23,
+   "indexStr": "024",
+   "unlock": false,
+   "duration": 54145,
+   "has_mp4": false,
+   "has_m3u8Flag": false,
+   "chapterPrice": 0
+  },
+  {
+   "id": "701576100",
+   "index": 24,
+   "indexStr": "025",
+   "unlock": false,
+   "duration": 90320,
+   "has_mp4": false,
+   "has_m3u8Flag": false,
+   "chapterPrice": 0
+  },
+  {
+   "id": "701576101",
+   "index": 25,
+   "indexStr": "026",
+   "unlock": false,
+   "duration": 58816,
+   "has_mp4": false,
+   "has_m3u8Flag": false,
+   "chapterPrice": 0
+  },
+  {
+   "id": "701576102",
+   "index": 26,
+   "indexStr": "027",
+   "unlock": false,
+   "duration": 76139,
+   "has_mp4": false,
+   "has_m3u8Flag": false,
+   "chapterPrice": 0
+  },
+  {
+   "id": "701576103",
+   "index": 27,
+   "indexStr": "028",
+   "unlock": false,
+   "duration": 99680,
+   "has_mp4": false,
+   "has_m3u8Flag": false,
+   "chapterPrice": 0
+  },
+  {
+   "id": "701576104",
+   "index": 28,
+   "indexStr": "029",
+   "unlock": false,
+   "duration": 69803,
+   "has_mp4": false,
+   "has_m3u8Flag": false,
+   "chapterPrice": 0
+  },
+  {
+   "id": "701576105",
+   "index": 29,
+   "indexStr": "030",
+   "unlock": false,
+   "duration": 109520,
+   "has_mp4": false,
+   "has_m3u8Flag": false,
+   "chapterPrice": 0
+  },
+  {
+   "id": "701576106",
+   "index": 30,
+   "indexStr": "031",
+   "unlock": false,
+   "duration": 86742,
+   "has_mp4": false,
+   "has_m3u8Flag": false,
+   "chapterPrice": 0
+  },
+  {
+   "id": "701576107",
+   "index": 31,
+   "indexStr": "032",
+   "unlock": false,
+   "duration": 97409,
+   "has_mp4": false,
+   "has_m3u8Flag": false,
+   "chapterPrice": 0
+  },
+  {
+   "id": "701576108",
+   "index": 32,
+   "indexStr": "033",
+   "unlock": false,
+   "duration": 102880,
+   "has_mp4": false,
+   "has_m3u8Flag": false,
+   "chapterPrice": 0
+  },
+  {
+   "id": "701576109",
+   "index": 33,
+   "indexStr": "034",
+   "unlock": false,
+   "duration": 72171,
+   "has_mp4": false,
+   "has_m3u8Flag": false,
+   "chapterPrice": 0
+  },
+  {
+   "id": "701576110",
+   "index": 34,
+   "indexStr": "035",
+   "unlock": false,
+   "duration": 109249,
+   "has_mp4": false,
+   "has_m3u8Flag": false,
+   "chapterPrice": 0
+  },
+  {
+   "id": "701576111",
+   "index": 35,
+   "indexStr": "036",
+   "unlock": false,
+   "duration": 98520,
+   "has_mp4": false,
+   "has_m3u8Flag": false,
+   "chapterPrice": 0
+  },
+  {
+   "id": "701576112",
+   "index": 36,
+   "indexStr": "037",
+   "unlock": false,
+   "duration": 96576,
+   "has_mp4": false,
+   "has_m3u8Flag": false,
+   "chapterPrice": 0
+  },
+  {
+   "id": "701576113",
+   "index": 37,
+   "indexStr": "038",
+   "unlock": false,
+   "duration": 55254,
+   "has_mp4": false,
+   "has_m3u8Flag": false,
+   "chapterPrice": 0
+  },
+  {
+   "id": "701576114",
+   "index": 38,
+   "indexStr": "039",
+   "unlock": false,
+   "duration": 85249,
+   "has_mp4": false,
+   "has_m3u8Flag": false,
+   "chapterPrice": 0
+  },
+  {
+   "id": "701576115",
+   "index": 39,
+   "indexStr": "040",
+   "unlock": false,
+   "duration": 86320,
+   "has_mp4": false,
+   "has_m3u8Flag": false,
+   "chapterPrice": 0
+  },
+  {
+   "id": "701576116",
+   "index": 40,
+   "indexStr": "041",
+   "unlock": false,
+   "duration": 75286,
+   "has_mp4": false,
+   "has_m3u8Flag": false,
+   "chapterPrice": 0
+  },
+  {
+   "id": "701576117",
+   "index": 41,
+   "indexStr": "042",
+   "unlock": false,
+   "duration": 97579,
+   "has_mp4": false,
+   "has_m3u8Flag": false,
+   "chapterPrice": 0
+  },
+  {
+   "id": "701576118",
+   "index": 42,
+   "indexStr": "043",
+   "unlock": false,
+   "duration": 114006,
+   "has_mp4": false,
+   "has_m3u8Flag": false,
+   "chapterPrice": 0
+  },
+  {
+   "id": "701576119",
+   "index": 43,
+   "indexStr": "044",
+   "unlock": false,
+   "duration": 80982,
+   "has_mp4": false,
+   "has_m3u8Flag": false,
+   "chapterPrice": 0
+  },
+  {
+   "id": "701576120",
+   "index": 44,
+   "indexStr": "045",
+   "unlock": false,
+   "duration": 107969,
+   "has_mp4": false,
+   "has_m3u8Flag": false,
+   "chapterPrice": 0
+  },
+  {
+   "id": "701576121",
+   "index": 45,
+   "indexStr": "046",
+   "unlock": false,
+   "duration": 84886,
+   "has_mp4": false,
+   "has_m3u8Flag": false,
+   "chapterPrice": 0
+  },
+  {
+   "id": "701576122",
+   "index": 46,
+   "indexStr": "047",
+   "unlock": false,
+   "duration": 75009,
+   "has_mp4": false,
+   "has_m3u8Flag": false,
+   "chapterPrice": 0
+  },
+  {
+   "id": "701576123",
+   "index": 47,
+   "indexStr": "048",
+   "unlock": false,
+   "duration": 88214,
+   "has_mp4": false,
+   "has_m3u8Flag": false,
+   "chapterPrice": 0
+  }
+ ]
+}

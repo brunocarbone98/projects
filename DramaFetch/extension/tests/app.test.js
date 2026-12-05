@@ -8723,6 +8723,62 @@ test("the cooldown banner counts down in minutes and seconds too (2.0.0): `30 mi
   });
 });
 
+test("5.1.0: a refusal by DramaBox or NetShort names that site in the cooldown banner — its title, its message, a countdown that keeps every site waiting —, in English and in Spanish; TikTok's banner reads as before", async () => {
+  for (const [language, site, title, start, left] of /** @type {const} */ ([
+    ["en", "DramaBox", "DramaBox refused a request.", "DramaBox refused a request at ", "30 min 00 s left — nothing contacts any site until then."],
+    ["es", "NetShort", "NetShort rechazó una solicitud.", "NetShort rechazó una solicitud a las ", "Tiempo restante: 30 min 00 s — nada contacta a ningún sitio hasta entonces."],
+    ["en", null, "TikTok refused a request.", "TikTok refused a request at ", "30 min 00 s left — nothing contacts TikTok until then."],
+    ["es", null, "TikTok rechazó una solicitud.", "TikTok rechazó una solicitud a las ", "Tiempo restante: 30 min 00 s — nada contacta a TikTok hasta entonces."],
+  ])) {
+    const at = Date.now() / 1000;
+    const reason = site === null ? MEDIA_RATE_LIMIT_MESSAGE : `${site} refused the page (HTTP 403): wait 30-60 minutes before trying again`;
+    const cooldown = { until: at + 1800, reason, source: "discovery", recorded_at: at, ...(site === null ? {} : { site }) };
+    const page = await fakePage({ language, storage: { cooldown } });
+    try {
+      assert.equal(page.element("cooldown-banner").hidden, false);
+      assert.equal(page.element("cooldown-title").textContent, title);
+      const text = String(page.element("cooldown-text").textContent);
+      assert.ok(text.startsWith(start), text);
+      // the wait keeps every site waiting after a site's refusal: “any site”, “ningún sitio”
+      assert.ok(site === null ? text.includes("TikTok again") || text.includes("contactar a TikTok") : /any site|ningún sitio/.test(text), text);
+      assert.equal(page.element("cooldown-left").textContent, left);
+    } finally {
+      page.restore();
+    }
+  }
+});
+
+test("5.1.0, the page: a site's refusal names the site in its rows' badges — blocked by DramaBox, limitado por NetShort —; a TikTok drama's read as before", async () => {
+  for (const [language, labels] of /** @type {const} */ ([
+    ["en", ["blocked by DramaBox", "rate limited", "blocked by TikTok"]],
+    ["es", ["bloqueado por DramaBox", "limitado por NetShort", "bloqueado por TikTok"]],
+  ])) {
+    const page = await fakePage({ language });
+    try {
+      const { module } = page;
+      const box = "dramabox:42000026799";
+      const net = "netshort:2103011204422307841";
+      const records = [
+        seriesRecord(box, "The Racer", [[1, "done"], [2, "failed-blocked", "DramaBox refused the page (HTTP 403): wait 30-60 minutes before trying again"]]),
+        seriesRecord(net, "Full Throttle", [[1, "failed-rate-limited", "rate limited (HTTP 429) by NetShort's video server: wait 30-60 minutes before trying again"]]),
+        seriesRecord(OTHER_ID, "Two", [[1, "failed-blocked", "x"]]),
+      ];
+      for (const record of records) module.rememberDone(record);
+      module.renderFailed(records);
+      assert.deepEqual(
+        failedShown(page).map((row) => [row.getAttribute("data-series-id"), row.children[1]?.children[0]?.textContent]),
+        [
+          [box, labels[0]],
+          [net, labels[1]],
+          [OTHER_ID, labels[2]],
+        ],
+      );
+    } finally {
+      page.restore();
+    }
+  }
+});
+
 /** Dramas of the Waiting card's tests: two the library holds, one only the stored records name, one nothing names. */
 const ALPHA = "7712345678901234571";
 const BETA = "7712345678901234572";
@@ -10237,6 +10293,24 @@ test("the downloads' column (DramaFetch 5.0.0, the owner's decision of 2026-11-3
     assert.ok(at(kept) > 0, kept);
   }
   assert.deepEqual(parseTestSettings({ maxResultRows: 5, delayMinS: 1 }), { delayMinS: 1 }); // the trimming's test setting gone with it
+  // 5.1.0: the sites' origins may be pointed at a test server — only theirs, only at a base
+  assert.deepEqual(
+    parseTestSettings({
+      siteBaseUrls: {
+        "https://www.dramabox.com": "http://127.0.0.1:8001/",
+        "https://cfcdn.netshort.com": "http://127.0.0.1:8001",
+        "https://www.tiktok.com": "http://127.0.0.1:8001",
+        "https://evil.example": "http://127.0.0.1:8001",
+        "https://netshort.com": "http://127.0.0.1:8001/path",
+        "https://awscover.netshort.com": 8001,
+        // a host only links name: never asked, so never mapped
+        "https://dramabox.com": "http://127.0.0.1:8001",
+        "https://web.netshort.com": "http://127.0.0.1:8001",
+      },
+    }),
+    { siteBaseUrls: { "https://www.dramabox.com": "http://127.0.0.1:8001", "https://cfcdn.netshort.com": "http://127.0.0.1:8001" } },
+  );
+  assert.deepEqual(parseTestSettings({ siteBaseUrls: { "https://evil.example": "http://x" } }), {});
   // a row that wraps — sketch A's split: the library takes the free width (640 px at least), the
   // downloads about 380 px, side by side, else one below the other
   assert.match(css, /main \{ max-width: 1360px;[^}]*display: flex; flex-wrap: wrap;/);
@@ -11459,5 +11533,38 @@ test("the Waiting card emptied by a stop (5.0.0) with the keyboard's focus on it
     } finally {
       page.restore();
     }
+  }
+});
+
+test("5.1.0: one paste of a TikTok drama and two sites' is ONE batch in the order pasted; a site's drama is retried from the link it was pasted from", async () => {
+  const page = await fakePage();
+  try {
+    const { module } = page;
+    page.hold(); // the job runs, and makes no request
+    const dramabox = "https://www.dramabox.com/es/drama/42000026799/The-Racer-I-Should-Hate";
+    const netshort = "https://netshort.com/full-episodes/full-throttle-with-my-rival-2103011204422307841";
+    assert.equal(paste(page, `${dramabox}\n${SERIES_ID}\n${netshort}`), true);
+    await page.turn();
+    assert.deepEqual(module.queuedJobs().map(jobSummary), [
+      ["batch", "3 series", ["dramabox:42000026799", SERIES_ID, "netshort:2103011204422307841"], false, false],
+    ]);
+    // a retry names a drama by its id: a site's is listed again from its link — its locale and its
+    // name in the address, which its pages are built from
+    assert.deepEqual(module.refOfSeries("netshort:2103011204422307841"), {
+      kind: "series",
+      seriesId: "netshort:2103011204422307841",
+      episodeHint: null,
+      sourceUrl: netshort,
+      locale: "",
+      slug: "full-throttle-with-my-rival",
+    });
+    const [retry] = module.retryJobs([{ seriesId: "dramabox:42000026799", name: "The Racer I Should Hate", numbers: [2, 9] }]);
+    assert.equal(retry?.refs[0]?.sourceUrl, dramabox);
+    assert.equal(retry?.refs[0]?.locale, "es");
+    assert.deepEqual(retry?.numbers, [2, 9]);
+    // TikTok's ids as they were
+    assert.deepEqual(module.refOfSeries(SERIES_ID), { kind: "series", seriesId: SERIES_ID, episodeHint: null, sourceUrl: SERIES_ID });
+  } finally {
+    page.restore();
   }
 });

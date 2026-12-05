@@ -1,8 +1,10 @@
 // @ts-check
 /**
- * The toolbar popup. On a TikTok short-drama tab: **Download this series** (the DramaFetch tab
+ * The toolbar popup. On a TikTok short-drama tab — or (5.1.0) a DramaBox or NetShort drama or
+ * episode page: the free episodes of that drama —: **Download this series** (the DramaFetch tab
  * downloads that whole series — DramaFetch 1.7.0: the `batch` job a paste of it queues, listed right
- * before its downloads) and **Open DramaFetch**; on a TikTok profile page (`/@…`) whose
+ * before its downloads; a site's drama handed over by its link, which names its locale and the
+ * address of its pages) and **Open DramaFetch**; on a TikTok profile page (`/@…`) whose
  * **Favorites** → **Drama** list the background worker saw that tab load: **Open my library · N
  * dramas** (N: TikTok's count the library kept) — that tab handed over as 1.5.0's **Choose from
  * your favorites** did, and the DramaFetch tab updates the library from it (the smart refresh) and
@@ -16,6 +18,7 @@
 
 import { isProfilePageUrl } from "../lib/favorites.js";
 import { TIKTOK_BASE_URL } from "../lib/messages.js";
+import { isSiteSeries } from "../lib/sites/index.js";
 import { seriesRefFromUrl } from "../lib/urls.js";
 import { localize, t } from "./i18n.js";
 import { loadTestSettings, readFavoritesTemplate, readLibrary } from "./storage.js";
@@ -39,7 +42,7 @@ async function main() {
   const test = await loadTestSettings();
   const base = test.baseUrl ?? TIKTOK_BASE_URL;
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-  const ref = tab?.url ? seriesRefFromUrl(tab.url, base) : null;
+  const ref = tab?.url ? seriesRefFromUrl(tab.url, base, test.siteBaseUrls ?? {}) : null;
   const download = /** @type {HTMLButtonElement} */ (document.getElementById("popup-download"));
   const openButton = /** @type {HTMLButtonElement} */ (document.getElementById("popup-open"));
   const series = /** @type {HTMLElement} */ (document.getElementById("popup-series"));
@@ -47,7 +50,8 @@ async function main() {
     series.hidden = false;
     series.textContent = t("popupSeries", ref.seriesId);
     download.hidden = false;
-    download.addEventListener("click", () => void open({ load: ref.seriesId }));
+    // a TikTok drama by its id; a site's by its link (its id alone names no page of the site)
+    download.addEventListener("click", () => void open({ load: isSiteSeries(ref) ? ref.sourceUrl : ref.seriesId }));
   }
   const stored = await readLibrary();
   const label = stored !== null && stored.total !== null ? t("popupLibrary", [stored.total]) : t("popupLibraryOpen");

@@ -488,8 +488,8 @@ def test_the_popup_opens_the_dramafetch_tab_with_the_series_downloading_when_non
             "library": True,
             "open": False,
             "hint": (
-                "Open a TikTok short drama to download its whole series, or paste links in the "
-                "DramaFetch tab."
+                "Open a TikTok, DramaBox or NetShort drama to download its whole series, or paste "
+                "links in the DramaFetch tab."
             ),
         }
         tiktok.goto(series_tab)
