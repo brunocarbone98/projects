@@ -1,0 +1,27 @@
+# Maven build output
+target/
+
+# IDE
+.idea/
+*.iml
+.vscode/
+.settings/
+.project
+.classpath
+
+# Runtime / local config
+*.log
+application-local.properties
+application-local.yml
+
+# OS noise
+.DS_Store
+
+# Test reports & artifacts (generated; most live under target/ already)
+**/screenshots/
+karate-reports/
+site/serenity/
+target/newman/
+
+# Serenity working dir
+.serenity/

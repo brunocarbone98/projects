@@ -1,0 +1,384 @@
+{
+  "Metadata": {
+    "siteName": "Shipping Hub",
+    "title": "Shipping Hub — International parcel shipping & tracking",
+    "description": "Ship and track parcels between Panama, the United States and Latin America. Track any package with its tracking number — no account required.",
+    "ogAlt": "Shipping Hub — parcel shipping and tracking",
+    "trackingTitle": "Track {code}",
+    "trackingDescription": "Live status for shipment {code}: {status}, from {origin} to {destination}."
+  },
+  "Nav": {
+    "home": "Home",
+    "track": "Track",
+    "quote": "Get a quote",
+    "coverage": "Coverage",
+    "faq": "FAQ",
+    "trackCta": "Track a package",
+    "signIn": "Sign in"
+  },
+  "Home": {
+    "hero": {
+      "badge": "Panama · United States · Latin America",
+      "title": "Ship anywhere. Track everything.",
+      "subtitle": "Real-time parcel tracking and instant quotes across the Americas. Paste your tracking number — no sign-up needed.",
+      "trackLabel": "Tracking number",
+      "trackPlaceholder": "PTY-2026-001001-0",
+      "trackButton": "Track",
+      "quoteButton": "Get a quote",
+      "example": "Try a demo code:"
+    },
+    "features": {
+      "title": "Built for shippers and recipients",
+      "tracking": {
+        "title": "Public tracking",
+        "description": "Anyone can follow a shipment's journey with just the tracking number — rendered server-side, fast, and shareable."
+      },
+      "coverage": {
+        "title": "Regional coverage",
+        "description": "Domestic Panama plus express and economy lanes to the US and across Latin America."
+      },
+      "pricing": {
+        "title": "Transparent pricing",
+        "description": "Volumetric-weight aware quotes with clear delivery estimates before you ship."
+      },
+      "api": {
+        "title": "Developer friendly",
+        "description": "A clean REST API with OpenAPI docs powers every tracking page on this site."
+      }
+    },
+    "steps": {
+      "title": "How it works",
+      "one": {
+        "title": "Create a shipment",
+        "description": "Enter origin, destination and parcel details to generate a label and tracking number."
+      },
+      "two": {
+        "title": "We move it",
+        "description": "Operations scan the parcel at each hub, writing immutable tracking events."
+      },
+      "three": {
+        "title": "Track in real time",
+        "description": "Share the tracking link — recipients see every update in their language."
+      }
+    },
+    "cta": {
+      "title": "Have a tracking number?",
+      "subtitle": "Check the status of any shipment in seconds.",
+      "button": "Track a package"
+    }
+  },
+  "Tracking": {
+    "search": {
+      "title": "Track your shipment",
+      "subtitle": "Enter your tracking number to see the latest status and full history.",
+      "placeholder": "PTY-2026-001001-0",
+      "button": "Track",
+      "invalid": "That doesn't look like a valid tracking number. Expected format: PTY-YYYY-NNNNNN-C.",
+      "example": "Demo code:"
+    },
+    "result": {
+      "eyebrow": "Shipment",
+      "estimated": "Estimated delivery",
+      "noEstimate": "To be confirmed",
+      "service": "Service",
+      "route": "Route",
+      "from": "From",
+      "to": "To",
+      "timelineTitle": "Tracking history",
+      "latest": "Latest update",
+      "searchAnother": "Track another package",
+      "share": "Copy link",
+      "shared": "Link copied",
+      "createdAt": "Created"
+    },
+    "notFound": {
+      "title": "We couldn't find that shipment",
+      "body": "No shipment matches “{code}”. Double-check the number and try again.",
+      "cta": "Try another number"
+    },
+    "error": {
+      "title": "Tracking is temporarily unavailable",
+      "body": "We couldn't reach the tracking service right now. Please try again in a moment."
+    }
+  },
+  "Status": {
+    "CREATED": "Created",
+    "LABEL_PAID": "Label paid",
+    "PICKED_UP": "Picked up",
+    "IN_TRANSIT": "In transit",
+    "AT_DESTINATION_HUB": "At destination hub",
+    "OUT_FOR_DELIVERY": "Out for delivery",
+    "DELIVERED": "Delivered",
+    "EXCEPTION": "Exception",
+    "RETURNED_TO_SENDER": "Returned to sender",
+    "CANCELLED": "Cancelled"
+  },
+  "ServiceLevel": {
+    "EXPRESS": "Express",
+    "STANDARD": "Standard",
+    "ECONOMY": "Economy"
+  },
+  "Countries": {
+    "PA": "Panama",
+    "US": "United States",
+    "CO": "Colombia",
+    "MX": "Mexico",
+    "PE": "Peru",
+    "CL": "Chile",
+    "CR": "Costa Rica",
+    "AR": "Argentina",
+    "EC": "Ecuador"
+  },
+  "Quote": {
+    "title": "Get an instant quote",
+    "subtitle": "Estimate the price and delivery time for your parcel. Origin is Panama City.",
+    "form": {
+      "destination": "Destination country",
+      "weight": "Weight (kg)",
+      "dimensions": "Dimensions (cm)",
+      "length": "Length",
+      "width": "Width",
+      "height": "Height",
+      "service": "Service level",
+      "calculate": "Calculate"
+    },
+    "result": {
+      "title": "Estimated quote",
+      "price": "Estimated price",
+      "eta": "Estimated transit time",
+      "etaDays": "{min}–{max} business days",
+      "zone": "Zone",
+      "billable": "Billable weight",
+      "disclaimer": "Estimate only. The final price is confirmed when the shipment is created."
+    }
+  },
+  "Coverage": {
+    "title": "Where we ship",
+    "subtitle": "Service levels and indicative transit times by destination zone. Origin is Panama.",
+    "table": {
+      "zone": "Zone",
+      "express": "Express",
+      "standard": "Standard",
+      "economy": "Economy",
+      "days": "{min}–{max} days"
+    },
+    "zones": {
+      "PA": { "name": "Panama (domestic)", "countries": "Nationwide Panama" },
+      "US": { "name": "United States", "countries": "All 50 states" },
+      "LATAM": {
+        "name": "Latin America",
+        "countries": "Colombia, Mexico, Peru, Chile, Costa Rica, Argentina, Ecuador and more"
+      }
+    },
+    "note": "Transit times are business days and exclude customs delays and local holidays."
+  },
+  "Faq": {
+    "title": "Frequently asked questions",
+    "subtitle": "Everything you need to know about tracking and shipping.",
+    "items": [
+      {
+        "question": "Do I need an account to track a package?",
+        "answer": "No. Tracking is public — just enter your tracking number on the tracking page and you'll see the full history."
+      },
+      {
+        "question": "What does a tracking number look like?",
+        "answer": "Tracking numbers follow the format PTY-YYYY-NNNNNN-C, where the last digit is a check digit that guards against typos."
+      },
+      {
+        "question": "How often is tracking updated?",
+        "answer": "Every time operations scan your parcel at a facility, an immutable tracking event is recorded and appears instantly on the public page."
+      },
+      {
+        "question": "Which countries do you serve?",
+        "answer": "We ship domestically within Panama and internationally to the United States and across Latin America. See the coverage page for details."
+      },
+      {
+        "question": "How is shipping priced?",
+        "answer": "Pricing is based on destination zone, service level and billable weight (the greater of actual and volumetric weight)."
+      },
+      {
+        "question": "Can I see a delivery estimate?",
+        "answer": "Yes. Each shipment shows an estimated delivery date based on the selected service level and destination."
+      }
+    ]
+  },
+  "Footer": {
+    "tagline": "International parcel shipping & tracking across the Americas.",
+    "product": "Product",
+    "resources": "Resources",
+    "developers": "API docs",
+    "rights": "© {year} Shipping Hub. Reference implementation, not a commercial service.",
+    "builtWith": "Built with Next.js, Express and PostgreSQL."
+  },
+  "Locale": {
+    "label": "Language",
+    "es": "Español",
+    "en": "English"
+  },
+  "OgImage": {
+    "eyebrow": "International parcel tracking",
+    "title": "Track any package",
+    "tagline": "Panama · United States · Latin America"
+  },
+  "Auth": {
+    "login": {
+      "title": "Sign in",
+      "subtitle": "Access your shipments dashboard.",
+      "email": "Email",
+      "password": "Password",
+      "submit": "Sign in",
+      "submitting": "Signing in…",
+      "noAccount": "Don't have an account?",
+      "registerLink": "Create one"
+    },
+    "register": {
+      "title": "Create your account",
+      "subtitle": "Start creating and tracking shipments.",
+      "name": "Full name",
+      "email": "Email",
+      "password": "Password",
+      "passwordHint": "At least 8 characters",
+      "submit": "Create account",
+      "submitting": "Creating…",
+      "hasAccount": "Already have an account?",
+      "loginLink": "Sign in"
+    },
+    "errors": {
+      "required": "Please fill in all fields.",
+      "invalid_credentials": "Invalid email or password.",
+      "weak_password": "Password must be at least 8 characters.",
+      "email_taken": "That email is already registered.",
+      "rate_limited": "Too many attempts. Please wait a few minutes and try again.",
+      "unknown": "Something went wrong. Please try again."
+    }
+  },
+  "Dashboard": {
+    "signedInAs": "Signed in as",
+    "signOut": "Sign out",
+    "nav": {
+      "overview": "Overview",
+      "shipments": "Shipments",
+      "newShipment": "New shipment",
+      "wallet": "Wallet"
+    },
+    "roles": { "CUSTOMER": "Customer", "COURIER": "Courier", "ADMIN": "Admin" },
+    "overview": {
+      "title": "Overview",
+      "welcome": "Welcome back, {name}.",
+      "customerLead": "Create a shipment or review your shipment history.",
+      "staffLead": "Search shipments and register tracking events.",
+      "totalShipments": "Your shipments",
+      "createCta": "Create a shipment",
+      "viewAll": "View all shipments"
+    }
+  },
+  "Shipments": {
+    "mineTitle": "My shipments",
+    "allTitle": "All shipments",
+    "empty": "No shipments yet.",
+    "newShipment": "New shipment",
+    "search": {
+      "statusLabel": "Filter by status",
+      "all": "All statuses",
+      "apply": "Filter"
+    },
+    "table": {
+      "code": "Tracking",
+      "status": "Status",
+      "route": "Route",
+      "service": "Service",
+      "created": "Created",
+      "price": "Price"
+    },
+    "view": "View",
+    "resultCount": "{count, plural, one {# shipment} other {# shipments}}"
+  },
+  "Wallet": {
+    "title": "Wallet",
+    "balance": "Balance",
+    "amount": "Amount (USD)",
+    "addFunds": "Add funds",
+    "adding": "Adding…",
+    "invalidAmount": "Enter a valid amount.",
+    "error": "Something went wrong.",
+    "history": "Transaction history",
+    "empty": "No transactions yet.",
+    "kinds": { "TOPUP": "Top-up", "PAYMENT": "Payment", "REVERSAL": "Reversal" }
+  },
+  "ShipmentDetail": {
+    "back": "Back to shipments",
+    "downloadLabel": "Download label",
+    "pay": "Pay {amount}",
+    "paying": "Paying…",
+    "payInsufficient": "Insufficient wallet balance — top up your wallet first.",
+    "payError": "Payment failed. Please try again.",
+    "service": "Service",
+    "estimated": "Estimated delivery",
+    "noEstimate": "To be confirmed",
+    "from": "From",
+    "to": "To",
+    "price": "Price",
+    "weight": "Weight",
+    "dimensions": "Dimensions",
+    "timeline": "Tracking history",
+    "registerEvent": {
+      "title": "Register tracking event",
+      "status": "New status",
+      "location": "Location",
+      "locationPlaceholder": "e.g. Miami, US",
+      "description": "Description",
+      "descriptionPlaceholder": "e.g. Arrived at destination hub",
+      "submit": "Register event",
+      "submitting": "Registering…",
+      "noTransitions": "This shipment has reached a final state and cannot be advanced.",
+      "errorInvalid": "That transition is not allowed.",
+      "errorUnknown": "Could not register the event."
+    }
+  },
+  "Wizard": {
+    "title": "New shipment",
+    "steps": {
+      "addresses": "Addresses",
+      "parcel": "Parcel",
+      "service": "Service",
+      "review": "Review"
+    },
+    "origin": "Origin",
+    "destination": "Destination",
+    "fields": {
+      "contactName": "Contact name",
+      "line1": "Address line 1",
+      "line2": "Address line 2 (optional)",
+      "city": "City",
+      "state": "State / Province (optional)",
+      "postalCode": "Postal code",
+      "country": "Country",
+      "phone": "Phone (optional)",
+      "weight": "Weight (kg)",
+      "length": "Length (cm)",
+      "width": "Width (cm)",
+      "height": "Height (cm)",
+      "serviceLevel": "Service level"
+    },
+    "estimate": {
+      "title": "Estimated price",
+      "eta": "Estimated transit",
+      "etaDays": "{min}–{max} business days",
+      "note": "Final price is confirmed when the shipment is created."
+    },
+    "review": {
+      "title": "Review & confirm",
+      "parcelSummary": "{weight} kg · {l}×{w}×{h} cm"
+    },
+    "back": "Back",
+    "next": "Next",
+    "submit": "Create shipment",
+    "submitting": "Creating…",
+    "error": "Could not create the shipment. Please check the fields and try again."
+  },
+  "NotFound": {
+    "title": "Page not found",
+    "body": "The page you're looking for doesn't exist.",
+    "home": "Back to home"
+  }
+}

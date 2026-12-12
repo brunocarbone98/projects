@@ -1,0 +1,472 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Bruno Carbone — Portfolio</title>
+    <link rel="icon" type="image/svg+xml" href="favicon.svg">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Space+Mono:wght@400;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --bg: #0a0a12;
+            --bg-soft: #11111d;
+            --surface: #161627;
+            --surface-hover: #1d1d33;
+            --border: #262640;
+            --text: #ececf4;
+            --text-dim: #9a9ab0;
+            --text-faint: #6a6a85;
+            --accent: #a78bfa;
+            --accent-2: #22d3ee;
+            --accent-glow: rgba(167, 139, 250, 0.15);
+            --grad: linear-gradient(120deg, #a78bfa 0%, #22d3ee 100%);
+            --font-display: 'Space Grotesk', sans-serif;
+            --font-body: 'Inter', sans-serif;
+            --font-mono: 'JetBrains Mono', monospace;
+            --radius: 16px;
+            --maxw: 1100px;
+        }
+
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+
+        html { scroll-behavior: smooth; scroll-padding-top: 80px; }
+
+        body {
+            font-family: var(--font-body);
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+            overflow-x: hidden;
+            -webkit-font-smoothing: antialiased;
+        }
+
+        ::selection { background: var(--accent); color: #0a0a12; }
+
+        /* Scroll progress bar */
+        #progress {
+            position: fixed; top: 0; left: 0; height: 3px; width: 0%;
+            background: var(--grad); z-index: 1000; transition: width 0.1s linear;
+        }
+
+        /* Ambient glow that cycles through the name's palette */
+        .bg-glow {
+            position: fixed; pointer-events: none; z-index: 0;
+            width: 640px; height: 640px; border-radius: 50%;
+            filter: blur(130px); opacity: 0.42;
+        }
+        .glow-1 { top: -220px; left: -160px; animation: warmCool 20s ease-in-out infinite; }
+        .glow-2 { top: 42%; right: -220px; animation: warmCool 20s ease-in-out infinite; animation-delay: -10s; }
+
+        @keyframes warmCool {
+            0%   { background: #a78bfa; }  /* violet */
+            20%  { background: #22d3ee; }  /* cyan */
+            40%  { background: #f59e0b; }  /* amber */
+            60%  { background: #fb7185; }  /* coral */
+            80%  { background: #0891b2; }  /* teal */
+            100% { background: #a78bfa; }
+        }
+
+        .container { max-width: var(--maxw); margin: 0 auto; padding: 0 24px; position: relative; z-index: 1; }
+
+        /* ===== HERO ===== */
+        .hero {
+            display: flex; flex-direction: column;
+            padding: 170px 0 64px;
+        }
+        .hero h1 {
+            font-family: var(--font-display);
+            font-size: clamp(2.8rem, 8.5vw, 5.4rem); font-weight: 700;
+            line-height: 1.02; letter-spacing: -2.5px; margin-bottom: 22px;
+        }
+        /* Name with a flowing color, left to right */
+        .hero h1 .grad {
+            font-weight: 700;
+            background: linear-gradient(90deg, #a78bfa, #22d3ee, #f59e0b, #fb7185, #0891b2, #a78bfa);
+            background-size: 300% auto;
+            -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+            background-clip: text; color: transparent;
+            animation: nameFlow 10s linear infinite;
+        }
+        @keyframes nameFlow {
+            from { background-position: 300% center; }
+            to { background-position: 0% center; }
+        }
+
+        /* Rotating greeting in 4 languages: it slides up and fades out; the next one enters and takes its place */
+        .hero h1 .greeting {
+            display: block;
+            font-size: 0.6em;
+            font-weight: 600;
+            letter-spacing: -1px;
+            transition: transform 0.5s ease, opacity 0.5s ease;
+            will-change: transform, opacity;
+        }
+        .hero h1 .greeting.greet-out { transform: translateY(-70%); opacity: 0; }
+        .hero h1 .greeting.greet-enter { transition: none; transform: translateY(70%); opacity: 0; }
+
+        .hero .role {
+            font-family: 'Space Mono', monospace;
+            font-size: clamp(1.1rem, 2.6vw, 1.6rem); color: var(--text-dim);
+            font-weight: 400; margin-bottom: 26px; min-height: 1.5em; letter-spacing: -0.5px;
+        }
+        .hero .role .typed { color: var(--accent-2); font-weight: 500; }
+        .hero .cursor { animation: blink 1s infinite; color: var(--accent-2); font-weight: 300; }
+        @keyframes blink { 0%, 50% { opacity: 1; } 51%, 100% { opacity: 0; } }
+        .hero p.tagline {
+            font-size: 1.15rem; color: var(--text-dim); max-width: 600px;
+        }
+
+        .btn {
+            display: inline-flex; align-items: center; gap: 9px;
+            padding: 14px 28px; border-radius: 100px; font-weight: 600;
+            font-size: 0.95rem; text-decoration: none; cursor: pointer;
+            transition: all 0.25s ease; border: none; font-family: var(--font-body);
+        }
+        .btn svg { width: 18px; height: 18px; }
+        .btn-primary {
+            background: var(--grad); color: #0a0a12;
+            box-shadow: 0 8px 24px var(--accent-glow);
+        }
+        .btn-primary:hover { transform: translateY(-2px); box-shadow: 0 12px 32px var(--accent-glow); }
+        .btn-ghost {
+            background: transparent; color: var(--text);
+            border: 1px solid var(--border);
+        }
+        .btn-ghost:hover { border-color: var(--accent); background: var(--surface); }
+
+        /* ===== SECTIONS ===== */
+        section { padding: 64px 0; }
+        .section-head { margin-bottom: 50px; }
+        .section-head h2 {
+            font-family: var(--font-display);
+            font-size: clamp(2rem, 5vw, 2.9rem); font-weight: 700;
+            letter-spacing: -1.2px;
+        }
+
+        /* ===== ABOUT ===== */
+        .about-intro { max-width: 780px; }
+        .about-intro p { color: var(--text-dim); margin-bottom: 18px; font-size: 1.05rem; }
+        .about-intro strong { color: var(--text); font-weight: 600; }
+
+        .highlights {
+            display: grid; grid-template-columns: repeat(3, 1fr);
+            gap: 24px; margin-top: 48px;
+        }
+        .hl-card {
+            background: var(--surface); border: 1px solid var(--border);
+            border-radius: var(--radius); padding: 26px; transition: all 0.25s;
+        }
+        .hl-card:hover { border-color: var(--accent); transform: translateY(-3px); background: var(--surface-hover); }
+        .hl-card h3 {
+            font-family: var(--font-display); font-weight: 600;
+            font-size: 1.1rem; margin-bottom: 16px; display: flex; align-items: center; gap: 10px;
+        }
+        .hl-card h3 .emoji { font-size: 1.3rem; }
+        .hl-card ul { list-style: none; }
+        .hl-card li { color: var(--text-dim); font-size: 0.92rem; margin-bottom: 12px; line-height: 1.4; }
+        .hl-card li:last-child { margin-bottom: 0; }
+        .hl-card li strong { color: var(--text); font-weight: 600; display: block; }
+        .hl-card .label-min {
+            font-family: var(--font-mono); font-size: 0.72rem; text-transform: uppercase;
+            letter-spacing: 0.5px; color: var(--text-faint); margin: 0 0 12px;
+        }
+        .hl-card .label-min:not(:first-of-type) { margin-top: 18px; }
+        .hl-card .learn { color: var(--text-dim); font-size: 0.92rem; line-height: 1.7; }
+
+        /* ===== EXPERIENCE ===== */
+        .exp-heading {
+            font-family: var(--font-display); font-weight: 700; font-size: 1.5rem;
+            letter-spacing: -0.5px; margin-top: 56px; display: flex; align-items: center; gap: 10px;
+        }
+        .exp-heading .emoji { font-size: 1.35rem; }
+        .exp-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 24px; margin-top: 24px; }
+        .exp-card .exp-date {
+            font-family: var(--font-mono); font-size: 0.75rem; color: var(--accent);
+            letter-spacing: 0.3px; margin-bottom: 10px;
+        }
+        .exp-card h4 { font-family: var(--font-display); font-weight: 600; font-size: 1.1rem; margin-bottom: 3px; }
+        .exp-card .exp-company { color: var(--accent-2); font-size: 0.9rem; font-weight: 500; margin-bottom: 14px; }
+        /* Compact bullet list inside each experience card */
+        .exp-card .exp-points { list-style: none; margin: 0; padding: 0; }
+        .exp-card .exp-points li {
+            position: relative; padding-left: 16px; margin-bottom: 9px;
+            color: var(--text-dim); font-size: 0.92rem; line-height: 1.5;
+        }
+        .exp-card .exp-points li:last-child { margin-bottom: 0; }
+        .exp-card .exp-points li::before {
+            content: ''; position: absolute; left: 0; top: 0.6em;
+            width: 5px; height: 5px; border-radius: 50%; background: var(--accent);
+        }
+
+        /* ===== CONTACT ===== */
+        .contact { text-align: center; }
+        .contact h2 { font-family: var(--font-display); font-weight: 700; font-size: clamp(2rem, 5vw, 2.9rem); letter-spacing: -1.2px; }
+        .contact p.lead { color: var(--text-dim); font-size: 1.15rem; max-width: 560px; margin: 0 auto 36px; }
+        .contact-cta { display: flex; gap: 16px; justify-content: center; flex-wrap: wrap; }
+
+        /* ===== FOOTER ===== */
+        footer {
+            border-top: 1px solid var(--border); padding: 40px 0;
+            text-align: center; color: var(--text-faint); font-size: 0.9rem;
+        }
+
+        /* ===== REVEAL ANIMATION ===== */
+        .reveal { opacity: 0; transform: translateY(30px); transition: opacity 0.6s ease, transform 0.6s ease; }
+        .reveal.visible { opacity: 1; transform: translateY(0); }
+
+        /* ===== RESPONSIVE ===== */
+        @media (max-width: 820px) {
+            .highlights { grid-template-columns: 1fr; }
+            .exp-grid { grid-template-columns: 1fr; }
+        }
+
+        /* Respect users who prefer reduced motion */
+        @media (prefers-reduced-motion: reduce) {
+            *, *::before, *::after {
+                animation-duration: 0.01ms !important;
+                animation-iteration-count: 1 !important;
+                transition-duration: 0.01ms !important;
+                scroll-behavior: auto !important;
+            }
+        }
+    </style>
+</head>
+<body>
+<div id="progress"></div>
+<div class="bg-glow glow-1"></div>
+<div class="bg-glow glow-2"></div>
+
+<!-- HERO -->
+<header class="hero" id="hero">
+    <div class="container">
+        <h1 class="reveal"><span class="greeting" id="greeting">🇪🇸 ¡Hola, bienvenido! Me llamo <span class="grad">Bruno Carbone</span>.</span></h1>
+        <div class="role reveal">
+            <span class="typed" id="typed"></span><span class="cursor">|</span>
+        </div>
+        <p class="tagline reveal">
+            Curious by nature, I find where systems fail and help make them more secure.
+            I turn data into evidence and explain risks clearly.
+        </p>
+    </div>
+</header>
+
+<!-- ABOUT -->
+<section id="about">
+    <div class="container">
+        <div class="section-head reveal">
+            <h2>🧑‍💻 About Me</h2>
+        </div>
+        <div class="about-intro reveal">
+            <p>
+                Hi! I'm Bruno, a Systems Analyst based in Panama City, Panama, with degrees in
+                Management Information Systems and Cybersecurity. I have training and experience
+                in cybersecurity, data analysis, risk management, project management and
+                regulatory compliance. My journey in technology began with cybersecurity: studying
+                it gave me a much deeper awareness of its importance, and I started applying those
+                principles in my daily life. Later, in my first job, as a QA Automation Engineer at
+                Equifax, I had my first real exposure to programming, and I haven't stopped since.
+            </p>
+            <p>
+                My work in QA and automation taught me to find where systems fail, and I apply
+                that judgment to identifying vulnerabilities and risks, backing them with evidence
+                and explaining them clearly. I'm a good listener who works calmly and methodically:
+                I would rather do things right than do them fast. I like building things, but also
+                breaking them to understand how to make them more secure and robust. A self-taught
+                problem solver, I'm committed to efficiency and continuous improvement in every
+                project.
+            </p>
+            <p>
+                Outside of code, I love outdoor walks, learning languages, and diving into
+                geography, cultures, and history. I'm fascinated by aviation and the idea of
+                traveling the world: connecting with people from other countries and visiting
+                in person the places where the events that shaped the course of nations took
+                place. I consider myself very open and willing to give my all, always looking
+                to grow in a team where I can add value and keep learning. I'm super friendly
+                and easygoing. I always seek to build bridges with the people around me and
+                treat everyone with respect and dignity.
+            </p>
+        </div>
+
+        <div class="highlights">
+            <div class="hl-card reveal">
+                <h3><span class="emoji">🎓</span> <span>University Degrees</span></h3>
+                <ul>
+                    <li><strong>Bachelor of Science (B.Sc.) in Management Information Systems</strong>Maryville University, USA&nbsp;·&nbsp;2023</li>
+                    <li><strong>Associate of Applied Science (A.A.S.) in Cybersecurity</strong>St. Charles Community College, USA&nbsp;·&nbsp;2019</li>
+                </ul>
+            </div>
+
+            <div class="hl-card reveal">
+                <h3><span class="emoji">🏅</span> <span>Certifications</span></h3>
+                <ul>
+                    <li><strong>AWS Cloud Essentials Certificate</strong>Amazon Web Services (AWS)&nbsp;·&nbsp;2025</li>
+                    <li><strong>Google Cybersecurity Professional Certificate</strong>Google&nbsp;·&nbsp;2024</li>
+                    <li><strong>IBM Cybersecurity Analyst Professional Certificate</strong>IBM&nbsp;·&nbsp;2024</li>
+                    <li><strong>Google Project Management Professional Certificate</strong>Google&nbsp;·&nbsp;2024</li>
+                </ul>
+            </div>
+
+            <div class="hl-card reveal">
+                <h3><span class="emoji">🗣️</span> <span>Languages</span></h3>
+                <div class="label-min">I speak</div>
+                <ul>
+                    <li>🇪🇸 Spanish — Native</li>
+                    <li>🇬🇧 English — C2</li>
+                    <li>🇮🇹 Italian — C2</li>
+                    <li>🇩🇪 German — B1</li>
+                </ul>
+            </div>
+        </div>
+
+        <h3 class="exp-heading reveal"><span class="emoji">💼</span> <span>Work Experience</span></h3>
+        <div class="exp-grid">
+            <div class="hl-card exp-card reveal">
+                <div class="exp-date">2025 — Present</div>
+                <h4>Customer Service Agent</h4>
+                <div class="exp-company">Alorica · Panama City, Panama</div>
+                <ul class="exp-points">
+                    <li>Handled more than 200 calls a month, in English and Spanish, from mobile phone service customers: billing, technical support, sales and general inquiries.</li>
+                    <li>Listened to each customer to fully understand the issue and resolved it accurately, including long and complex cases, scoring above 85% on the 3-day resolution metric.</li>
+                    <li>Handled 5 to 10 escalated cases or upset customers a week with professionalism and diplomacy, calming tense situations before they needed to be escalated.</li>
+                    <li>Stayed calm under pressure while meeting demanding metrics: above 93% in customer surveys, 100% punctuality and 100% in transparency.</li>
+                    <li>Verified customer identity and protected personal and payment data in line with the company's security protocols.</li>
+                    <li>Identified and reported possible fraud attempts in line with security protocol.</li>
+                </ul>
+            </div>
+            <div class="hl-card exp-card reveal">
+                <div class="exp-date">2020 — 2021</div>
+                <h4>QA Automation Engineer</h4>
+                <div class="exp-company">Equifax · St. Louis, USA</div>
+                <ul class="exp-points">
+                    <li>In a Scrum team of 10 to 15 people, designed and maintained more than 100 automated test cases with Selenium and Java (IntelliJ), cutting regression time by 40%.</li>
+                    <li>Automated tests for more than 25 REST/SOAP APIs with REST Assured and Postman, integrated into CI/CD pipelines (Jenkins, Travis CI, GitHub), with cloud storage on AWS.</li>
+                    <li>Designed and executed security test cases (authentication, authorization and input validation) and prioritized testing for each release based on the risk of the changes.</li>
+                    <li>Ran static code analysis (SAST) with SonarQube, logged the vulnerabilities found and followed up with developers to remediate them.</li>
+                    <li>Monitored applications and security events in Splunk, with dashboards, alerts and analysis of failure logs.</li>
+                    <li>On my own initiative, aligned testing with ISO 27001 and reported results in Jira, with test coverage and pass rates consistently above 85%.</li>
+                </ul>
+            </div>
+        </div>
+    </div>
+</section>
+
+<!-- CONTACT -->
+<section id="contact" class="contact">
+    <div class="container">
+        <h2 class="reveal">🤝 Shall we work together?</h2>
+        <p class="lead reveal">
+            I'm actively looking for stable, long-term job opportunities, though I'm also open
+            to freelance project work and collaborations. If you think I'd be a good fit for
+            your team or just want to say hi, write to me. I'll reply as soon as I can.
+        </p>
+        <div class="contact-cta reveal">
+            <a href="https://mail.google.com/mail/?view=cm&amp;fs=1&amp;to=brunocr1050@gmail.com" target="_blank" rel="noopener" class="btn btn-primary">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="m22 7-10 5L2 7"/></svg>
+                Gmail
+            </a>
+            <a href="https://www.linkedin.com/in/brunocr98/" target="_blank" rel="noopener" class="btn btn-primary">
+                <svg viewBox="0 0 24 24" fill="currentColor"><path d="M19 0h-14c-2.76 0-5 2.24-5 5v14c0 2.76 2.24 5 5 5h14c2.76 0 5-2.24 5-5v-14c0-2.76-2.24-5-5-5zM8 19h-3v-9h3v9zm-1.5-10.27c-.97 0-1.75-.79-1.75-1.76s.78-1.75 1.75-1.75 1.75.78 1.75 1.75-.78 1.76-1.75 1.76zm13.5 10.27h-3v-4.6c0-2.76-3-2.55-3 0v4.6h-3v-9h3v1.39c1.4-2.59 6-2.78 6 2.48v5.13z"/></svg>
+                LinkedIn
+            </a>
+        </div>
+    </div>
+</section>
+
+<footer>
+    <div class="container">
+        <p>Designed and built with passion, dedication, and creativity.</p>
+    </div>
+</footer>
+
+<script>
+    // ====== ROTATING GREETING IN 4 LANGUAGES ======
+    // 10 s cycle per greeting: 8 s visible + 0.5 s exit + 1 s pause + 0.5 s enter
+    const NAME = '<span class="grad">Bruno Carbone</span>';
+    const greetings = [
+        '🇪🇸 ¡Hola, bienvenido! Me llamo ' + NAME + '.',
+        '🇬🇧 Hello, welcome! My name is ' + NAME + '.',
+        '🇮🇹 Ciao, benvenuto! Mi chiamo ' + NAME + '.',
+        '🇩🇪 Hallo, willkommen! Mein Name ist ' + NAME + '.'
+    ];
+    const greetingEl = document.getElementById('greeting');
+    let greetIndex = 0;
+    // Render the first greeting from the array so the static markup can never drift from it.
+    greetingEl.innerHTML = greetings[greetIndex];
+    const GREET_VISIBLE = 8000, GREET_EXIT = 500, GREET_GAP = 1000, GREET_ENTER = 500;
+
+    // Reserve the height of the longest phrase so the content below doesn't jump between languages
+    function reserveGreetingHeight() {
+        const probe = greetingEl.cloneNode(false);
+        probe.removeAttribute('id');
+        probe.style.position = 'absolute';
+        probe.style.visibility = 'hidden';
+        probe.style.minHeight = '0';
+        probe.style.width = greetingEl.offsetWidth + 'px';
+        greetingEl.parentNode.appendChild(probe);
+        let max = 0;
+        greetings.forEach(g => {
+            probe.innerHTML = g;
+            max = Math.max(max, probe.offsetHeight);
+        });
+        probe.remove();
+        greetingEl.style.minHeight = max + 'px';
+    }
+    reserveGreetingHeight();
+    window.addEventListener('load', reserveGreetingHeight);
+    window.addEventListener('resize', reserveGreetingHeight);
+
+    function rotateGreeting() {
+        // The current phrase slides up and fades out
+        greetingEl.classList.add('greet-out');
+        setTimeout(() => {
+            // One second after it leaves, the next one enters and takes its place
+            greetIndex = (greetIndex + 1) % greetings.length;
+            greetingEl.innerHTML = greetings[greetIndex];
+            greetingEl.classList.remove('greet-out');
+            greetingEl.classList.add('greet-enter');
+            void greetingEl.offsetWidth; // force reflow so the entrance animates
+            greetingEl.classList.remove('greet-enter');
+            setTimeout(rotateGreeting, GREET_ENTER + GREET_VISIBLE);
+        }, GREET_EXIT + GREET_GAP);
+    }
+    setTimeout(rotateGreeting, GREET_ENTER + GREET_VISIBLE);
+
+    // Scroll progress bar
+    const progress = document.getElementById('progress');
+    window.addEventListener('scroll', () => {
+        const h = document.documentElement;
+        const scrolled = (h.scrollTop) / (h.scrollHeight - h.clientHeight) * 100;
+        progress.style.width = scrolled + '%';
+    });
+
+    // Reveal on scroll: what comes into view together fades in in page order
+    const observer = new IntersectionObserver((entries) => {
+        entries.filter((e) => e.isIntersecting).forEach((e, i) => {
+            e.target.style.transitionDelay = Math.min(i, 3) * 0.08 + 's';
+            e.target.classList.add('visible');
+            observer.unobserve(e.target);
+        });
+    }, { threshold: 0.12 });
+    document.querySelectorAll('.reveal').forEach((el) => observer.observe(el));
+
+    // Typing animation in hero
+    const roles = ['Systems Analyst.', 'Cybersecurity & compliance.', 'QA engineering & data analysis.', 'Self-taught problem solver.', 'Always learning.', 'Driven by technology and humanity.'];
+    let roleIndex = 0, charIndex = 0, deleting = false;
+    const typedEl = document.getElementById('typed');
+    function type() {
+        const current = roles[roleIndex];
+        if (deleting) {
+            typedEl.textContent = current.substring(0, charIndex--);
+            if (charIndex < 0) { deleting = false; roleIndex = (roleIndex + 1) % roles.length; charIndex = 0; setTimeout(type, 400); return; }
+        } else {
+            typedEl.textContent = current.substring(0, charIndex++);
+            if (charIndex > current.length) { deleting = true; setTimeout(type, 1800); return; }
+        }
+        setTimeout(type, deleting ? 40 : 80);
+    }
+    type();
+</script>
+</body>
+</html>

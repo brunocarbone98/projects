@@ -1,0 +1,10 @@
+node_modules/
+.next/
+dist/
+.turbo/
+coverage/
+pnpm-lock.yaml
+next-env.d.ts
+
+# Auto-generated coastline data for the hero globe
+apps/web/src/lib/world-coastlines.ts

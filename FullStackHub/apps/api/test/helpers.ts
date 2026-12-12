@@ -1,0 +1,89 @@
+import type {
+  AuthResponseDto,
+  CreateShipmentInput,
+  ShipmentDto,
+  UserRole,
+} from "@shipping-hub/shared";
+import type { Express } from "express";
+import { randomBytes, scryptSync } from "node:crypto";
+import supertest from "supertest";
+import { buildApp } from "../src/app.js";
+import { hashPassword } from "../src/auth/passwords.js";
+import { prisma } from "../src/prisma.js";
+
+/** A first-format hash, as every release up to the reader release wrote it (Node's defaults). */
+export function firstFormatHash(password: string): string {
+  const salt = randomBytes(16);
+  const key = scryptSync(password, salt, 64, { N: 2 ** 14, r: 8, p: 1 });
+  return `scrypt$${salt.toString("hex")}$${key.toString("hex")}`;
+}
+
+// High rate limits so ordinary tests never trip them; the rate-limit tests build their own app.
+export const app: Express = buildApp({
+  publicRateLimitMax: 1000,
+  authRateLimits: {
+    loginFailuresPerAccountPerClient: 1000,
+    loginFailuresPerClient: 1000,
+    registrationsPerClient: 1000,
+    sessionRequestsPerClient: 1000,
+  },
+});
+
+export const api = () => supertest(app);
+
+export const DEFAULT_PASSWORD = "Password123!";
+
+export const sampleShipment: CreateShipmentInput = {
+  origin: {
+    contactName: "Warehouse",
+    line1: "Calle 50",
+    city: "Panama City",
+    postalCode: "0801",
+    country: "PA",
+  },
+  destination: {
+    contactName: "Jane Doe",
+    line1: "123 Ocean Drive",
+    city: "Miami",
+    state: "FL",
+    postalCode: "33101",
+    country: "US",
+  },
+  serviceLevel: "EXPRESS",
+  parcel: { weightGrams: 2000, lengthCm: 30, widthCm: 20, heightCm: 15 },
+};
+
+export async function registerCustomer(email = "customer@example.com"): Promise<AuthResponseDto> {
+  const res = await api()
+    .post("/api/v1/auth/register")
+    .send({ email, password: DEFAULT_PASSWORD, name: "Test Customer" });
+  if (res.status !== 201) throw new Error(`registerCustomer failed: ${res.status} ${res.text}`);
+  return res.body as AuthResponseDto;
+}
+
+/** Creates a user with an elevated role directly, then logs in to obtain tokens. */
+export async function createStaff(
+  role: UserRole,
+  email = `${role.toLowerCase()}@example.com`,
+): Promise<AuthResponseDto> {
+  await prisma.user.create({
+    data: { email, name: `${role} User`, role, passwordHash: await hashPassword(DEFAULT_PASSWORD) },
+  });
+  const res = await api().post("/api/v1/auth/login").send({ email, password: DEFAULT_PASSWORD });
+  if (res.status !== 200) throw new Error(`login failed: ${res.status} ${res.text}`);
+  return res.body as AuthResponseDto;
+}
+
+export const bearer = (token: string) => `Bearer ${token}`;
+
+export async function createShipment(
+  token: string,
+  overrides: Partial<CreateShipmentInput> = {},
+): Promise<ShipmentDto> {
+  const res = await api()
+    .post("/api/v1/shipments")
+    .set("Authorization", bearer(token))
+    .send({ ...sampleShipment, ...overrides });
+  if (res.status !== 201) throw new Error(`createShipment failed: ${res.status} ${res.text}`);
+  return res.body as ShipmentDto;
+}

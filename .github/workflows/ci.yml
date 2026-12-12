@@ -1,0 +1,79 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+# Least privilege: no job writes to the repository, its issues or its pull requests.
+permissions:
+  contents: read
+
+# Default working directory for the FullStackHub jobs.
+defaults:
+  run:
+    working-directory: FullStackHub
+
+# Every job has a timeout-minutes well above its slowest observed run, so a job that hangs
+# ends red by itself instead of running for GitHub's default six hours: a run that has not finished
+# is only ever slow, never stuck. The merge gate relies on this (.claude/agents/merge-steward.md →
+# "After each merge": it waits up to 90 minutes and never reverts a run that is still going).
+jobs:
+  lint-and-typecheck:
+    runs-on: ubuntu-latest
+    # Normally under 1 minute (pnpm install from the cache, lint, format:check, typecheck).
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 10
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: FullStackHub/pnpm-lock.yaml
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Lint
+        run: pnpm lint
+      - name: Format check
+        run: pnpm format:check
+      - name: Typecheck
+        run: pnpm typecheck
+
+  test:
+    runs-on: ubuntu-latest
+    # Normally about 1 minute (PostgreSQL service, pnpm install, Vitest).
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: shipping
+          POSTGRES_PASSWORD: shipping
+          POSTGRES_DB: shipping_hub_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U shipping -d shipping_hub_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql://shipping:shipping@localhost:5432/shipping_hub_test?schema=public
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 10
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: FullStackHub/pnpm-lock.yaml
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Run tests (shared unit + api integration)
+        run: pnpm test

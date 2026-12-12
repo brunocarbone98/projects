@@ -1,0 +1,16 @@
+# Root-level ignores. Each project keeps its own .gitignore
+# (e.g. FullStackHub/.gitignore covers the monorepo subtree).
+node_modules/
+.turbo/
+.DS_Store
+*.log
+
+# Editor / IDE settings (machine-specific, not project config)
+.idea/
+.vscode/
+
+# Claude Code: personal overrides stay local. .claude/settings.json is project config: a human seeds it
+# from the committed .claude/settings.example.json and commits it (OPERATIONS.md, "Project settings").
+.claude/settings.local.json
+**/.claude/settings.local.json
+CLAUDE.local.md
