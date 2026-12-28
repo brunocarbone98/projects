@@ -18,14 +18,14 @@
     <!-- Test stack versions. JUnit and Cucumber are pinned to the versions the Serenity release
          below is built on (junit5.version and cucumber.version in serenity-core's root pom.xml). -->
     <junit.version>6.1.3</junit.version>
-    <serenity.version>5.4.2</serenity.version>
+    <serenity.version>5.4.3</serenity.version>
     <!-- Must match the Cucumber that Serenity is built against (its SerenityReporter plugs
          into Cucumber's plugin SPI), otherwise the BDD reports break. -->
     <cucumber.version>8.1.0</cucumber.version>
     <karate.version>1.4.1</karate.version>
 
     <!-- Plugin versions -->
-    <surefire.version>3.6.1</surefire.version>
+    <surefire.version>3.7.0</surefire.version>
 
     <!-- The suite tests a RUNNING Shipping Hub. Default target is a local instance
          (API on :4000, web on :3000). Selected with -Denv=local|live. -->
